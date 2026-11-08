@@ -313,6 +313,48 @@ so the faded edge a blur leaves behind never reaches the canvas. Where the
 browser has no canvas `filter` — Safari before 17 — it falls back to a
 downscale-and-upscale that looks the same behind a panel.
 
+## Meeting questions
+
+`questions.html` is a separate page, with its own link to hand out, where members
+send questions for the next meeting and see what others have already sent. It
+is the one part of the project that talks to a server: `questions.js` reads and
+writes a Google Sheet through the Apps Script web app in
+[apps-script/Code.gs](apps-script/Code.gs). The visuals editor shares nothing
+with it but `styles.css`, and still sends nothing anywhere.
+
+The spreadsheet has two sheets. `Otazky` has a header row and the columns
+timestamp, setkání, jméno, typ, otázka. `Config` holds the current meeting, as a
+key in column A and its value in column B:
+
+| Key | Example | Meaning |
+| --- | --- | --- |
+| `setkani` | `2026-11-20` | meeting id; a `YYYY-MM-DD` date is shown written out |
+| `tema` | `Le cinéma français` | topic shown above the form |
+| `uzaverka` | `2026-11-19 20:00` | deadline; a date with no time means the end of that day; empty means none |
+| `stav` | `otevřeno` | `otevřeno`, `ano`, `open` or `ouvert` opens the form; anything else closes it |
+
+A new meeting is a change to `Config` and nothing else. Questions whose meeting
+differs from `setkani` become the archive. Past topics are not kept, since
+`Config` is overwritten, so the archive shows meeting ids only.
+
+A few things the code does that are easy to undo by accident:
+
+- **POST is sent as `text/plain`.** With `application/json` the browser sends a
+  CORS preflight, which a web app cannot answer.
+- **Every written value starts with an apostrophe.** Otherwise Sheets runs a
+  question starting with `=` as a formula and turns `1/2` into a date.
+- **Date cells are normalised on read.** Sheets converts a typed `2026-11-20`
+  into a date, which would stop `Config` and `Otazky` matching.
+- **The name lives outside the `fracify.v1.` storage prefix,** because `app.js`
+  clears that prefix when storage runs out.
+
+The sheet's contents, names included, are readable by anyone with the web app
+URL. Export is the **Copier en texte** button, which puts one meeting's questions
+on the clipboard as `typ | jméno | otázka`.
+
+After changing `Code.gs`, publish it through *Deploy → Manage deployments → Edit
+→ Version: New version*, which keeps the URL. A new deployment gets a new URL.
+
 ## Known quirk
 
 The placeholder text in the presentation templates can show a small gap where

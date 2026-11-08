@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Questions de la séance — club FRAC</title>
+<meta name="description" content="Proposez vos questions pour la prochaine séance du club FRAC et voyez celles déjà envoyées.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#090a0f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090a0f'/%3E%3Crect x='5' y='7' width='6' height='18' rx='2' fill='%230055a4'/%3E%3Crect x='13' y='7' width='6' height='18' rx='2' fill='%23f5f5f7'/%3E%3Crect x='21' y='7' width='6' height='18' rx='2' fill='%23ef4135'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="glow" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="brand-text">
+      <strong>Fracify</strong>
+      <small>les questions du club FRAC</small>
+    </span>
+  </div>
+  <div class="topbar-actions">
+    <a class="btn btn-ghost" href="index.html">Les visuels</a>
+  </div>
+</header>
+
+<div id="notice" class="notice is-hidden" role="alert"></div>
+
+<main>
+  <div class="questions">
+
+    <div class="questions-intro">
+      <h1 class="section-title">Questions de la séance</h1>
+      <p id="q-meeting" class="muted">Chargement…</p>
+    </div>
+
+    <section class="pane q-block" aria-label="Proposer une question">
+      <p id="q-loading" class="muted">Chargement…</p>
+      <div id="q-closed" class="q-closed is-hidden" role="status"></div>
+
+      <form id="q-form" class="fields is-hidden" novalidate>
+        <div class="field">
+          <label for="q-name">Votre nom</label>
+          <input type="text" id="q-name" autocomplete="name">
+        </div>
+
+        <fieldset class="field q-fieldset">
+          <legend class="field-label">Type de question</legend>
+          <div id="q-types" class="q-types"></div>
+        </fieldset>
+
+        <div class="field">
+          <label for="q-text">Votre question</label>
+          <textarea id="q-text" rows="4"></textarea>
+          <p id="q-counter" class="field-note"></p>
+        </div>
+
+        <!-- Hidden from people, tempting to bots. Not display:none, which many
+             bots know to skip. -->
+        <div class="q-trap" aria-hidden="true">
+          <label for="q-trap">Ne pas remplir ce champ</label>
+          <input type="text" id="q-trap" tabindex="-1" autocomplete="off">
+        </div>
+
+        <div class="q-submit">
+          <button type="submit" id="q-send" class="btn btn-primary">Envoyer</button>
+        </div>
+        <p id="q-status" class="field-warn is-error is-hidden" role="alert"></p>
+        <p id="q-success" class="q-success is-hidden" role="status"></p>
+      </form>
+    </section>
+
+    <section class="pane q-block" aria-labelledby="q-current-title">
+      <div class="q-block-head">
+        <h2 id="q-current-title" class="q-title">Déjà proposées</h2>
+        <div id="q-current-export"></div>
+      </div>
+      <p class="muted q-hint">Jetez-y un œil avant d’envoyer : si votre question y est déjà, inutile de la reposer.</p>
+      <div id="q-current"></div>
+    </section>
+
+    <section class="pane q-block" aria-labelledby="q-archive-title">
+      <h2 id="q-archive-title" class="q-title">Archives</h2>
+      <p class="muted q-hint">Les questions des séances passées, pour éviter de se répéter.</p>
+      <div id="q-archive"></div>
+    </section>
+
+  </div>
+</main>
+
+<footer class="footer">
+  <span>David Schneider</span>
+  <a href="https://github.com/SchndrDavid/fracify/issues" target="_blank" rel="noopener">Signaler un problème</a>
+</footer>
+
+<script src="questions.js"></script>
+</body>
+</html>

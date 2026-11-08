@@ -8,7 +8,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY main.py .
-COPY index.html app.js styles.css ./static/
+COPY index.html app.js questions.html questions.js styles.css ./static/
 COPY fonts ./static/fonts
 COPY templates ./static/templates
 

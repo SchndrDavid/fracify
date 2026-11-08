@@ -799,6 +799,215 @@ input[type='range']::-moz-range-thumb {
   border-radius: 8px;
 }
 
+/* --- link to the questions page ---------------------------------------------- */
+
+a.btn { text-decoration: none; }
+
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.picker-head .section-title { margin-bottom: 0; }
+
+/* --- meeting questions (questions.html) --------------------------------------- */
+
+.questions {
+  max-width: 760px;
+  margin: 20px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.q-block { padding: clamp(18px, 4vw, 26px); }
+
+.q-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.q-title {
+  font-size: 20px;
+  color: #ffffff;
+}
+
+.q-hint {
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.q-empty {
+  font-size: 13.5px;
+  margin-top: 16px;
+  color: var(--ink-tertiary);
+}
+
+.q-closed {
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 159, 10, 0.12);
+  border: 1px solid rgba(255, 159, 10, 0.28);
+  color: #ffd60a;
+}
+
+/* form */
+
+.q-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.q-fieldset legend { padding: 0; }
+
+.q-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.field label.q-type {
+  margin: 0;
+  cursor: pointer;
+}
+.q-type input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.q-type span {
+  display: block;
+  padding: 8px 14px;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-pill);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.q-type:hover span {
+  color: var(--ink);
+  border-color: var(--edge-strong);
+}
+.q-type input:checked + span {
+  color: #ffffff;
+  background: rgba(0, 113, 227, 0.32);
+  border-color: var(--blue);
+}
+.q-type input:focus-visible + span {
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.45);
+}
+
+.q-trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.q-submit { display: flex; }
+.q-submit .btn { min-width: 120px; }
+
+.q-success {
+  margin: 0;
+  padding: 9px 12px;
+  font-size: 13px;
+  color: var(--green);
+  background: rgba(48, 209, 88, 0.1);
+  border: 1px solid rgba(48, 209, 88, 0.28);
+  border-radius: var(--radius-sm);
+}
+
+/* lists */
+
+.q-group { margin-top: 22px; }
+.q-group .group-title { padding-bottom: 8px; }
+
+.q-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.q-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--edge-subtle);
+}
+.q-item:last-child { border-bottom: 0; }
+.q-item p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.q-item-author {
+  margin-top: 2px !important;
+  font-size: 12.5px;
+  color: var(--ink-tertiary);
+}
+
+/* archive */
+
+.q-archive-item {
+  margin-top: 12px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--edge-subtle);
+  border-radius: var(--radius-md);
+}
+.q-archive-item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+}
+.q-archive-item summary::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 3px;
+  border-right: 1.5px solid var(--ink-tertiary);
+  border-bottom: 1.5px solid var(--ink-tertiary);
+  transform: rotate(-45deg);
+  transition: transform 0.16s ease;
+}
+.q-archive-item[open] summary::after { transform: rotate(45deg); }
+.q-archive-item summary::-webkit-details-marker { display: none; }
+.q-archive-item summary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.45);
+}
+.q-archive-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.q-archive-body { padding: 0 16px 14px; }
+
+/* export */
+
+.q-export-text {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 12px;
+  color: var(--ink);
+  font: 12.5px ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
 /* --- footer ------------------------------------------------------------------ */
 
 .footer {
