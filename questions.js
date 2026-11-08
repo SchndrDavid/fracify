@@ -14,6 +14,7 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
   // Deliberately outside app.js's fracify.v1. prefix: when storage runs out,
   // app.js clears every other key under that prefix to make room for a draft.
   var NAME_KEY = 'fracify.questions.name';
+  var PASSWORD_KEY = 'fracify.questions.password';
 
   // value is what the sheet stores and the export prints (see TYPES in
   // Code.gs); label is what people read.
@@ -41,6 +42,17 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
     server: 'Le serveur a rencontré un problème. Réessayez dans un instant.'
   };
 
+  var ADMIN_MESSAGES = {
+    wrong_password: 'Mot de passe incorrect.',
+    no_password: 'Aucun mot de passe n’est défini : ajoutez la ligne « heslo » à la feuille Config.',
+    invalid_meeting: 'Indiquez la date de la séance.',
+    invalid_topic: 'Le thème est trop long.',
+    invalid_deadline: 'La date limite n’est pas valide.',
+    row_changed: 'La liste a changé entre-temps. Vérifiez-la, puis réessayez.'
+  };
+  // A code the panel does not know usually means Code.gs was not redeployed.
+  var ADMIN_FALLBACK = 'Action impossible. Vérifiez que le script Apps Script est à jour.';
+
   /* ---------------------------------------------------------------- helpers */
 
   function $(sel) { return document.querySelector(sel); }
@@ -60,18 +72,27 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
     node.classList.toggle('is-hidden', !visible);
   }
 
-  function rememberedName() {
+  function readStored(key) {
     try {
-      return localStorage.getItem(NAME_KEY) || '';
+      return localStorage.getItem(key) || '';
     } catch (err) {
       return '';
     }
   }
 
-  function rememberName(name) {
+  function writeStored(key, value) {
     try {
-      localStorage.setItem(NAME_KEY, name);
-    } catch (err) { /* the form still works, it just asks again next time */ }
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch (err) { /* the page still works, it just asks again next time */ }
+  }
+
+  // What a datetime-local input expects, in the browser's own time zone.
+  function toLocalInput(iso) {
+    var d = new Date(iso);
+    function pad(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
 
   // Meeting ids are free text in the sheet; a date gets written out properly.
@@ -99,11 +120,11 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
 
   // text/plain keeps this a "simple" request. application/json would trigger a
   // CORS preflight, and an Apps Script web app cannot answer OPTIONS.
-  function postQuestion(question) {
+  function postJson(body) {
     return fetch(QUESTIONS_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(question)
+      body: JSON.stringify(body)
     }).then(parseResponse);
   }
 
@@ -125,10 +146,25 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
     success: $('#q-success'),
     current: $('#q-current'),
     currentExport: $('#q-current-export'),
-    archive: $('#q-archive')
+    archive: $('#q-archive'),
+    admin: $('#admin'),
+    logout: $('#q-logout'),
+    login: $('#q-login'),
+    password: $('#q-password'),
+    loginSend: $('#q-login-send'),
+    settings: $('#q-settings'),
+    setMeeting: $('#q-set-meeting'),
+    setTopic: $('#q-set-topic'),
+    setDeadline: $('#q-set-deadline'),
+    setOpen: $('#q-set-open'),
+    setClosed: $('#q-set-closed'),
+    settingsSend: $('#q-settings-send'),
+    adminStatus: $('#q-admin-status'),
+    adminSuccess: $('#q-admin-success')
   };
 
-  var state = { meeting: '' };
+  // data is the backend's last answer; password is set while logged in.
+  var state = { meeting: '', data: null, password: '', settingsFilled: false };
 
   function showNotice(message) {
     ui.notice.textContent = message;
@@ -186,7 +222,7 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
 
   /* One block per type, in the form's order. A type edited by hand in the sheet
      lands under "Autres" rather than disappearing. */
-  function buildGroups(questions) {
+  function buildGroups(questions, meeting) {
     var wrap = make('div', 'q-groups');
     var known = TYPES.map(function (type) { return type.value; });
     var groups = TYPES.map(function (type) {
@@ -212,6 +248,7 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
         var item = make('li', 'q-item');
         item.appendChild(make('p', 'q-item-text', q.text));
         item.appendChild(make('p', 'q-item-author', q.name));
+        if (state.password && q.row) item.appendChild(buildDeleteButton(q, meeting));
         list.appendChild(item);
       });
       block.appendChild(list);
@@ -273,7 +310,7 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
       ui.current.appendChild(make('p', 'muted q-empty', 'Aucune question pour l’instant.'));
       return;
     }
-    ui.current.appendChild(buildGroups(questions));
+    ui.current.appendChild(buildGroups(questions, state.meeting));
     ui.currentExport.appendChild(buildExportButton(questions));
   }
 
@@ -292,18 +329,20 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
 
       var body = make('div', 'q-archive-body');
       body.appendChild(buildExportButton(meeting.questions));
-      body.appendChild(buildGroups(meeting.questions));
+      body.appendChild(buildGroups(meeting.questions, meeting.meeting));
       details.appendChild(body);
       ui.archive.appendChild(details);
     });
   }
 
   function render(data) {
+    state.data = data;
     state.meeting = data.config.meeting;
     renderMeeting(data.config);
     renderForm(data);
     renderCurrent(data.questions);
     renderArchive(data.archive);
+    renderAdmin();
   }
 
   function showLoadError(err) {
@@ -351,7 +390,7 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
     ui.send.disabled = true;
     ui.send.textContent = 'Envoi…';
 
-    postQuestion({
+    postJson({
       meeting: state.meeting,
       name: name,
       type: type,
@@ -365,7 +404,7 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
         if (data.error === 'closed' || data.error === 'meeting_changed') return load();
         return;
       }
-      rememberName(name);
+      writeStored(NAME_KEY, name);
       ui.text.value = '';
       render(data);
       ui.success.textContent = 'Merci, votre question a bien été envoyée.';
@@ -382,13 +421,128 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9b
     });
   }
 
+  /* -------------------------------------------------------------- organiser */
+
+  /* The panel only appears at questions.html#admin, or in a browser that is
+     already logged in. The backend checks the password on every action; this
+     is only about not showing a login box to every member. */
+  function renderAdmin() {
+    var loggedIn = !!state.password;
+    show(ui.admin, loggedIn || location.hash === '#admin');
+    show(ui.login, !loggedIn);
+    show(ui.settings, loggedIn);
+    show(ui.logout, loggedIn);
+    // Once only: a later refresh must not overwrite what is being typed.
+    if (loggedIn && state.data && !state.settingsFilled) fillSettings(state.data.config);
+  }
+
+  function fillSettings(config) {
+    ui.setMeeting.value = /^\d{4}-\d{2}-\d{2}$/.test(config.meeting) ? config.meeting : '';
+    ui.setTopic.value = config.topic;
+    ui.setDeadline.value = config.deadline ? toLocalInput(config.deadline) : '';
+    ui.setOpen.checked = config.enabled !== false;
+    ui.setClosed.checked = config.enabled === false;
+    state.settingsFilled = true;
+  }
+
+  function showAdminMessage(error, success) {
+    ui.adminStatus.textContent = error || '';
+    ui.adminSuccess.textContent = success || '';
+    show(ui.adminStatus, !!error);
+    show(ui.adminSuccess, !!success);
+  }
+
+  function logOut() {
+    state.password = '';
+    state.settingsFilled = false;
+    writeStored(PASSWORD_KEY, '');
+    if (state.data) render(state.data);
+    else renderAdmin();
+  }
+
+  // Shared by every panel action. Resolves to the new data, or to null once the
+  // failure has been reported in the panel.
+  function adminRequest(body) {
+    body.password = body.password || state.password;
+    return postJson(body).then(function (data) {
+      if (data.ok) return data;
+      console.error('Questions backend said:', data.error, data.detail);
+      if (data.error === 'wrong_password') logOut();
+      showAdminMessage(ADMIN_MESSAGES[data.error] || ADMIN_FALLBACK);
+      if (data.error === 'row_changed') load();
+      return null;
+    }).catch(function (err) {
+      console.error(err);
+      showAdminMessage('Le serveur ne répond pas. Vérifiez la page, puis réessayez.');
+      return null;
+    });
+  }
+
+  function submitLogin(event) {
+    event.preventDefault();
+    var password = ui.password.value;
+    if (!password) return showAdminMessage(ADMIN_MESSAGES.wrong_password);
+    showAdminMessage();
+    ui.loginSend.disabled = true;
+    adminRequest({ action: 'login', password: password }).then(function (data) {
+      ui.loginSend.disabled = false;
+      if (!data) return;
+      state.password = password;
+      ui.password.value = '';
+      writeStored(PASSWORD_KEY, password);
+      render(data);
+    });
+  }
+
+  function submitSettings(event) {
+    event.preventDefault();
+    if (!ui.setMeeting.value) return showAdminMessage(ADMIN_MESSAGES.invalid_meeting);
+    showAdminMessage();
+    ui.settingsSend.disabled = true;
+    adminRequest({
+      action: 'config',
+      meeting: ui.setMeeting.value,
+      topic: ui.setTopic.value,
+      deadline: ui.setDeadline.value,
+      open: ui.setOpen.checked
+    }).then(function (data) {
+      ui.settingsSend.disabled = false;
+      if (!data) return;
+      render(data);
+      fillSettings(data.config);
+      showAdminMessage('', 'Enregistré.');
+    });
+  }
+
+  function buildDeleteButton(q, meeting) {
+    var button = make('button', 'btn btn-ghost btn-small q-item-delete', 'Supprimer');
+    button.type = 'button';
+    button.onclick = function () {
+      if (!window.confirm('Supprimer cette question ?\n\n' + q.text)) return;
+      button.disabled = true;
+      adminRequest({ action: 'delete', row: q.row, meeting: meeting, text: q.text }).then(function (data) {
+        button.disabled = false;
+        if (!data) return;
+        showAdminMessage();
+        render(data);
+      });
+    };
+    return button;
+  }
+
   /* ------------------------------------------------------------------- boot */
 
   function boot() {
     buildTypeChoices();
-    ui.name.value = rememberedName();
+    ui.name.value = readStored(NAME_KEY);
+    state.password = readStored(PASSWORD_KEY);
     ui.text.addEventListener('input', updateCounter);
     ui.form.addEventListener('submit', submit);
+    ui.login.addEventListener('submit', submitLogin);
+    ui.settings.addEventListener('submit', submitSettings);
+    ui.logout.addEventListener('click', logOut);
+    window.addEventListener('hashchange', renderAdmin);
+    renderAdmin();
 
     if (!QUESTIONS_API_URL) {
       console.error('QUESTIONS_API_URL is empty: paste the web app URL at the top of questions.js.');

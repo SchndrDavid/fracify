@@ -7,7 +7,9 @@
  * this returns can be read by anyone holding the URL.
  *
  * Sheet "Config": column A holds a key, column B its value. Row order does not
- * matter. Keys: setkani, tema, uzaverka, stav.
+ * matter. Keys: setkani, tema, uzaverka, stav, written by the organiser panel
+ * on the page, and heslo, the panel's password, which is set by hand in the
+ * sheet and never returned by any endpoint.
  * Sheet "Otazky": header row, then timestamp, setkání, jméno, typ, otázka.
  *
  * @OnlyCurrentDoc
@@ -21,6 +23,8 @@ var QUESTIONS_SHEET = 'Otazky';
 var TYPES = ['speed-dating', 'téma', 'návrh na debatu'];
 var MAX_NAME = 60;
 var MAX_QUESTION = 500;
+var MAX_TOPIC = 200;
+var ADMIN_ACTIONS = ['login', 'config', 'delete'];
 
 // Compared after foldText(), so case and diacritics do not matter. Anything
 // else in the cell means closed: a typo must not leave the form open.
@@ -43,6 +47,7 @@ function doPost(e) {
       return failure('bad_request');
     }
     if (!body || typeof body !== 'object') return failure('bad_request');
+    if (ADMIN_ACTIONS.indexOf(body.action) !== -1) return handleAdmin(body);
 
     // Report success so a bot has no reason to try again, and write nothing.
     if (body.honeypot) return buildPayload();
@@ -89,6 +94,64 @@ function failure(code, detail) {
   return { ok: false, error: code, detail: detail };
 }
 
+/* ---------------------------------------------------------------- organiser */
+
+function handleAdmin(body) {
+  var zone = spreadsheet().getSpreadsheetTimeZone();
+  var password = cellText(configCells().heslo, zone);
+  // No password in the sheet means the panel is off, not open to everyone.
+  if (!password) return failure('no_password');
+  if (String(body.password || '') !== password) {
+    Utilities.sleep(1000); // slows down guessing; the endpoint is public
+    return failure('wrong_password');
+  }
+  if (body.action === 'config') return saveConfig(body, zone);
+  if (body.action === 'delete') return deleteQuestion(body, zone);
+  return buildPayload();
+}
+
+function saveConfig(body, zone) {
+  var meeting = cleanText(body.meeting);
+  var topic = cleanText(body.topic);
+  var deadline = cleanText(body.deadline);
+  if (!meeting || meeting.length > MAX_NAME) return failure('invalid_meeting');
+  if (topic.length > MAX_TOPIC) return failure('invalid_topic');
+  if (deadline && !parseDeadline(deadline, zone)) return failure('invalid_deadline');
+
+  writeConfig('setkani', meeting);
+  writeConfig('tema', topic);
+  writeConfig('uzaverka', deadline);
+  writeConfig('stav', body.open ? 'otevřeno' : 'zavřeno');
+  return buildPayload();
+}
+
+function writeConfig(key, value) {
+  var sheet = sheetNamed(CONFIG_SHEET);
+  var cell = value ? asText(value) : '';
+  var rows = sheet.getDataRange().getValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (foldText(rows[i][0]) === key) {
+      sheet.getRange(i + 1, 2).setValue(cell);
+      return;
+    }
+  }
+  sheet.appendRow([key, cell]);
+}
+
+// Row numbers shift when a row is removed, so the row must still hold the
+// question the organiser was looking at before it is deleted.
+function deleteQuestion(body, zone) {
+  var sheet = questionsSheet();
+  var rows = sheet.getDataRange().getValues();
+  var rowNumber = Number(body.row);
+  var row = rowNumber >= 2 ? rows[rowNumber - 1] : null;
+  if (!row || cellText(row[1], zone) !== String(body.meeting) || cellText(row[4], zone) !== String(body.text)) {
+    return failure('row_changed');
+  }
+  sheet.deleteRow(rowNumber);
+  return buildPayload();
+}
+
 /* ------------------------------------------------------------------ reading */
 
 function buildPayload() {
@@ -103,7 +166,7 @@ function buildPayload() {
     }
     var bucket = byMeeting[row.meeting];
     bucket.latest = Math.max(bucket.latest, row.time);
-    bucket.questions.push({ name: row.name, type: row.type, text: row.text });
+    bucket.questions.push({ row: row.row, name: row.name, type: row.type, text: row.text });
   });
 
   var archive = order
@@ -121,12 +184,18 @@ function buildPayload() {
   };
 }
 
-function readConfig() {
-  var zone = spreadsheet().getSpreadsheetTimeZone();
+function configCells() {
   var cells = {};
   sheetNamed(CONFIG_SHEET).getDataRange().getValues().forEach(function (row) {
     cells[foldText(row[0])] = row[1];
   });
+  return cells;
+}
+
+// Builds the public view field by field, which is what keeps heslo out of it.
+function readConfig() {
+  var zone = spreadsheet().getSpreadsheetTimeZone();
+  var cells = configCells();
 
   var meeting = cellText(cells.setkani, zone);
   var isOpen = OPEN_WORDS.indexOf(foldText(cells.stav)) !== -1;
@@ -143,6 +212,7 @@ function readConfig() {
     meeting: meeting,
     topic: cellText(cells.tema, zone),
     deadline: deadline ? deadline.toISOString() : null,
+    enabled: isOpen,
     open: reason === null,
     closedReason: reason
   };
@@ -151,8 +221,9 @@ function readConfig() {
 function readQuestions() {
   var zone = spreadsheet().getSpreadsheetTimeZone();
   return questionsSheet().getDataRange().getValues().slice(1)
-    .map(function (row) {
+    .map(function (row, index) {
       return {
+        row: index + 2,
         time: row[0] instanceof Date ? row[0].getTime() : 0,
         meeting: cellText(row[1], zone),
         name: cellText(row[2], zone),

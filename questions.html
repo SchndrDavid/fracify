@@ -37,6 +37,52 @@
       <p id="q-meeting" class="muted">Chargement…</p>
     </div>
 
+    <section id="admin" class="pane q-block q-admin is-hidden" aria-labelledby="q-admin-title">
+      <div class="q-block-head">
+        <h2 id="q-admin-title" class="q-title">Organisation</h2>
+        <button type="button" id="q-logout" class="btn btn-ghost btn-small is-hidden">Se déconnecter</button>
+      </div>
+
+      <form id="q-login" class="fields q-admin-form">
+        <div class="field">
+          <label for="q-password">Mot de passe</label>
+          <input type="password" id="q-password" autocomplete="current-password">
+        </div>
+        <div class="q-submit">
+          <button type="submit" id="q-login-send" class="btn btn-primary">Se connecter</button>
+        </div>
+      </form>
+
+      <form id="q-settings" class="fields q-admin-form is-hidden">
+        <div class="field">
+          <label for="q-set-meeting">Date de la séance</label>
+          <input type="date" id="q-set-meeting">
+        </div>
+        <div class="field">
+          <label for="q-set-topic">Thème</label>
+          <input type="text" id="q-set-topic" maxlength="200">
+        </div>
+        <div class="field">
+          <label for="q-set-deadline">Date limite pour les questions</label>
+          <input type="datetime-local" id="q-set-deadline">
+          <p class="field-note">Laissez vide s’il n’y a pas de date limite.</p>
+        </div>
+        <fieldset class="field q-fieldset">
+          <legend class="field-label">Questions</legend>
+          <div class="q-types">
+            <label class="q-type"><input type="radio" name="q-set-state" id="q-set-open"><span>Ouvertes</span></label>
+            <label class="q-type"><input type="radio" name="q-set-state" id="q-set-closed"><span>Fermées</span></label>
+          </div>
+        </fieldset>
+        <div class="q-submit">
+          <button type="submit" id="q-settings-send" class="btn btn-primary">Enregistrer</button>
+        </div>
+      </form>
+
+      <p id="q-admin-status" class="field-warn is-error is-hidden" role="alert"></p>
+      <p id="q-admin-success" class="q-success is-hidden" role="status"></p>
+    </section>
+
     <section class="pane q-block" aria-label="Proposer une question">
       <p id="q-loading" class="muted">Chargement…</p>
       <div id="q-closed" class="q-closed is-hidden" role="status"></div>
@@ -93,6 +139,7 @@
 
 <footer class="footer">
   <span>David Schneider</span>
+  <a href="#admin">Organisation</a>
   <a href="https://github.com/SchndrDavid/fracify/issues" target="_blank" rel="noopener">Signaler un problème</a>
 </footer>
 

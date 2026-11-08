@@ -483,6 +483,9 @@ main {
 }
 
 .field input[type='text'],
+.field input[type='password'],
+.field input[type='date'],
+.field input[type='datetime-local'],
 .field textarea {
   width: 100%;
   padding: 11px 14px;
@@ -949,6 +952,15 @@ a.btn { text-decoration: none; }
   font-size: 12.5px;
   color: var(--ink-tertiary);
 }
+
+.q-item-delete { margin-top: 8px; }
+
+/* organiser panel */
+
+.q-admin { scroll-margin-top: 84px; }
+.q-admin-form { margin-top: 16px; }
+.q-admin .field-warn,
+.q-admin .q-success { margin-top: 16px; }
 
 /* archive */
 

@@ -333,9 +333,16 @@ key in column A and its value in column B:
 | `uzaverka` | `2026-11-19 20:00` | deadline; a date with no time means the end of that day; empty means none |
 | `stav` | `otevřeno` | `otevřeno`, `ano`, `open` or `ouvert` opens the form; anything else closes it |
 
-A new meeting is a change to `Config` and nothing else. Questions whose meeting
-differs from `setkani` become the archive. Past topics are not kept, since
-`Config` is overwritten, so the archive shows meeting ids only.
+A new meeting is a change to `Config` and nothing else, and it needs no visit to
+the sheet: `questions.html#admin` opens a panel that writes those four keys and
+lets the organiser delete questions. Its password is a fifth row in `Config`,
+`heslo`, set by hand once; no endpoint ever returns it, and with no such row the
+panel stays off. The backend checks it on every action. The browser keeps it in
+`localStorage` until **Se déconnecter**, so log out on a shared computer.
+
+Questions whose meeting differs from `setkani` become the archive. Past topics
+are not kept, since `Config` is overwritten, so the archive shows meeting ids
+only.
 
 A few things the code does that are easy to undo by accident:
 
