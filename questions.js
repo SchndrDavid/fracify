@@ -6,7 +6,7 @@
  */
 
 // The /exec URL from Deploy > Manage deployments in the Apps Script editor.
-var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbxIsRcI4axz8U9bvzrIVuxCSU5uxwqOWMRomnYyss6k8BfkcJ9URjzt1rNK9Ff4CqJnnA/exec';
+var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbzzQzWGVWQr5OLinH1P9y1-pYG73vVt3yis-g7obPp0m8med7kUIKy6_LZ4s2YpbVjQAA/exec';
 
 (function () {
   'use strict';
