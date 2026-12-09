@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Questions de la séance — club FRAC</title>
+<title>Questions des séances — club FRAC</title>
 <meta name="description" content="Proposez vos questions pour la prochaine séance du club FRAC et voyez celles déjà envoyées.">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#090a0f">
+<meta name="theme-color" content="#0b1033">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090a0f'/%3E%3Crect x='5' y='7' width='6' height='18' rx='2' fill='%230055a4'/%3E%3Crect x='13' y='7' width='6' height='18' rx='2' fill='%23f5f5f7'/%3E%3Crect x='21' y='7' width='6' height='18' rx='2' fill='%23ef4135'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css?v=dev">
 </head>
@@ -15,13 +15,13 @@
 <div class="glow" aria-hidden="true"></div>
 
 <header class="topbar">
-  <div class="brand">
+  <a class="brand" href="questions.html">
     <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
     <span class="brand-text">
       <strong>Fracify</strong>
       <small>les questions du club FRAC</small>
     </span>
-  </div>
+  </a>
   <div class="topbar-actions">
     <a class="btn btn-ghost" href="index.html">Les visuels</a>
   </div>
@@ -32,17 +32,13 @@
 <main>
   <div class="questions">
 
-    <div class="questions-intro">
-      <h1 class="section-title">Questions de la séance</h1>
-      <p id="q-meeting" class="muted">Chargement…</p>
+    <div id="q-admin-bar" class="q-admin-bar is-hidden">
+      <span><strong>Mode organisateur.</strong> Créez une séance, modifiez-la ou supprimez des questions.</span>
+      <button type="button" id="q-logout" class="btn btn-ghost btn-small">Se déconnecter</button>
     </div>
 
-    <section id="admin" class="pane q-block q-admin is-hidden" aria-labelledby="q-admin-title">
-      <div class="q-block-head">
-        <h2 id="q-admin-title" class="q-title">Organisation</h2>
-        <button type="button" id="q-logout" class="btn btn-ghost btn-small is-hidden">Se déconnecter</button>
-      </div>
-
+    <section id="admin" class="pane q-admin is-hidden" aria-labelledby="q-admin-title">
+      <h2 id="q-admin-title" class="q-title">Organisation</h2>
       <form id="q-login" class="fields q-admin-form">
         <div class="field">
           <label for="q-password">Mot de passe</label>
@@ -51,91 +47,69 @@
         <div class="q-submit">
           <button type="submit" id="q-login-send" class="btn btn-primary">Se connecter</button>
         </div>
-      </form>
-
-      <form id="q-settings" class="fields q-admin-form is-hidden">
-        <div class="field">
-          <label for="q-set-meeting">Date de la séance</label>
-          <input type="date" id="q-set-meeting">
-        </div>
-        <div class="field">
-          <label for="q-set-topic">Thème</label>
-          <input type="text" id="q-set-topic" maxlength="200">
-        </div>
-        <div class="field">
-          <label for="q-set-deadline">Date limite pour les questions</label>
-          <input type="datetime-local" id="q-set-deadline">
-          <p class="field-note">Laissez vide s’il n’y a pas de date limite.</p>
-        </div>
-        <fieldset class="field q-fieldset">
-          <legend class="field-label">Questions</legend>
-          <div class="q-types">
-            <label class="q-type"><input type="radio" name="q-set-state" id="q-set-open"><span>Ouvertes</span></label>
-            <label class="q-type"><input type="radio" name="q-set-state" id="q-set-closed"><span>Fermées</span></label>
-          </div>
-        </fieldset>
-        <div class="q-submit">
-          <button type="submit" id="q-settings-send" class="btn btn-primary">Enregistrer</button>
-        </div>
-      </form>
-
-      <p id="q-admin-status" class="field-warn is-error is-hidden" role="alert"></p>
-      <p id="q-admin-success" class="q-success is-hidden" role="status"></p>
-    </section>
-
-    <section class="pane q-block" aria-label="Proposer une question">
-      <p id="q-loading" class="muted">Chargement…</p>
-      <div id="q-closed" class="q-closed is-hidden" role="status"></div>
-
-      <form id="q-form" class="fields is-hidden" novalidate>
-        <div class="field">
-          <label for="q-name">Votre nom</label>
-          <input type="text" id="q-name" autocomplete="name">
-        </div>
-
-        <fieldset class="field q-fieldset">
-          <legend class="field-label">Type de question</legend>
-          <div id="q-types" class="q-types"></div>
-        </fieldset>
-
-        <div class="field">
-          <label for="q-text">Votre question</label>
-          <textarea id="q-text" rows="4"></textarea>
-          <p id="q-counter" class="field-note"></p>
-        </div>
-
-        <!-- Hidden from people, tempting to bots. Not display:none, which many
-             bots know to skip. -->
-        <div class="q-trap" aria-hidden="true">
-          <label for="q-trap">Ne pas remplir ce champ</label>
-          <input type="text" id="q-trap" tabindex="-1" autocomplete="off">
-        </div>
-
-        <div class="q-submit">
-          <button type="submit" id="q-send" class="btn btn-primary">Envoyer</button>
-        </div>
-        <p id="q-status" class="field-warn is-error is-hidden" role="alert"></p>
-        <p id="q-success" class="q-success is-hidden" role="status"></p>
+        <p id="q-login-status" class="field-warn is-error is-hidden" role="alert"></p>
       </form>
     </section>
 
-    <section class="pane q-block" aria-labelledby="q-current-title">
-      <div class="q-block-head">
-        <h2 id="q-current-title" class="q-title">Déjà proposées</h2>
-        <div id="q-current-export"></div>
+    <!-- Home: the open meetings in full, then a tile for every other one. -->
+    <div id="q-home">
+      <div class="q-hero">
+        <h1 class="section-title">Questions des séances</h1>
+        <p>Proposez vos questions pour la prochaine séance et retrouvez celles des séances passées.</p>
       </div>
-      <p class="muted q-hint">Jetez-y un œil avant d’envoyer : si votre question y est déjà, inutile de la reposer.</p>
-      <div id="q-current"></div>
-    </section>
+      <p id="q-loading" class="muted q-loading">Chargement…</p>
+      <div id="q-featured" class="q-stack q-featured"></div>
+      <section id="q-past" class="q-past is-hidden" aria-labelledby="q-past-title">
+        <div class="q-section-head">
+          <h2 id="q-past-title" class="group-title">Toutes les séances <span id="q-past-count" class="group-count"></span></h2>
+        </div>
+        <div id="q-tiles" class="tiles"></div>
+      </section>
+    </div>
 
-    <section class="pane q-block" aria-labelledby="q-archive-title">
-      <h2 id="q-archive-title" class="q-title">Archives</h2>
-      <p class="muted q-hint">Les questions des séances passées, pour éviter de se répéter.</p>
-      <div id="q-archive"></div>
-    </section>
+    <!-- One meeting, opened from its tile: questions.html#s/2026-12-09 -->
+    <div id="q-detail" class="q-stack is-hidden">
+      <a class="btn btn-ghost btn-small q-back" href="#">← Toutes les séances</a>
+      <div id="q-detail-body"></div>
+    </div>
 
   </div>
 </main>
+
+<dialog id="q-meeting-dialog" class="q-dialog" aria-labelledby="q-meeting-dialog-title">
+  <form id="q-meeting-form" method="dialog" class="fields" novalidate>
+    <h2 id="q-meeting-dialog-title" class="section-title q-dialog-title">Nouvelle séance</h2>
+    <div class="field">
+      <label for="q-set-meeting">Date de la séance</label>
+      <input type="date" id="q-set-meeting" required>
+    </div>
+    <div class="field">
+      <label for="q-set-topic">Titre</label>
+      <input type="text" id="q-set-topic" maxlength="200" placeholder="Par exemple : Noël et le Nouvel An">
+      <p class="field-note">Ce qui s’affiche sur la tuile ; il sert aussi de titre à la couverture de la présentation.</p>
+    </div>
+    <div class="field">
+      <label for="q-set-deadline">Date limite pour les questions</label>
+      <input type="datetime-local" id="q-set-deadline">
+      <p class="field-note">Laissez vide s’il n’y a pas de date limite.</p>
+    </div>
+    <fieldset class="field q-fieldset">
+      <legend class="field-label">Questions</legend>
+      <div class="q-types">
+        <label class="q-type"><input type="radio" name="q-set-state" id="q-set-open"><span>Ouvertes</span></label>
+        <label class="q-type"><input type="radio" name="q-set-state" id="q-set-closed"><span>Fermées</span></label>
+      </div>
+    </fieldset>
+    <p id="q-meeting-status" class="field-warn is-error is-hidden" role="alert"></p>
+    <div class="q-dialog-actions">
+      <button type="button" id="q-meeting-delete" class="btn btn-ghost">Supprimer la séance</button>
+      <div>
+        <button type="button" id="q-meeting-cancel" class="btn btn-ghost">Annuler</button>
+        <button type="submit" id="q-meeting-save" class="btn btn-primary">Enregistrer</button>
+      </div>
+    </div>
+  </form>
+</dialog>
 
 <footer class="footer">
   <span>David Schneider</span>

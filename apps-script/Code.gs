@@ -1,22 +1,28 @@
 /**
  * Fracify questions backend: a Google Apps Script web app bound to the club's
- * Google Sheet. The spreadsheet is the only database; questions.js is the only
- * client. See the "Meeting questions" section of the README.
+ * Google Sheet. The spreadsheet is the only database; questions.html is the
+ * client that writes, and the visuals editor reads it to fill the
+ * presentation. See the "Meeting questions" section of the README.
  *
  * Deployed with "Execute as: Me" and "Who has access: Anyone", so everything
  * this returns can be read by anyone holding the URL.
  *
- * Sheet "Config": column A holds a key, column B its value. Row order does not
- * matter. Keys: setkani, tema, uzaverka, stav, written by the organiser panel
- * on the page, and heslo, the panel's password, which is set by hand in the
- * sheet and never returned by any endpoint.
+ * Sheet "Setkani": one row per meeting - one tile on the page - with a header
+ * row, then id (the meeting's date, 2026-12-09), název (its title, "Vánoce"),
+ * uzávěrka (deadline, optional) and stav (otevřeno / zavřeno). It is created on
+ * first use from what Config and Otazky already hold, and the organiser panel
+ * on the page writes it; it never has to be edited by hand.
  * Sheet "Otazky": header row, then timestamp, setkání, jméno, typ, otázka.
+ * Sheet "Config": column A a key, column B its value. Only heslo, the panel's
+ * password, is still read from it; it is set by hand and never returned.
  *
  * @OnlyCurrentDoc
  */
 
 var CONFIG_SHEET = 'Config';
 var QUESTIONS_SHEET = 'Otazky';
+var MEETINGS_SHEET = 'Setkani';
+var MEETINGS_HEADER = ['id', 'název', 'uzávěrka', 'stav'];
 
 // Stored in the sheet and printed in the export; questions.js maps them to the
 // French labels people see. Changing one means changing it there as well.
@@ -24,7 +30,7 @@ var TYPES = ['speed-dating', 'téma', 'návrh na debatu'];
 var MAX_NAME = 60;
 var MAX_QUESTION = 500;
 var MAX_TOPIC = 200;
-var ADMIN_ACTIONS = ['login', 'config', 'delete'];
+var ADMIN_ACTIONS = ['login', 'saveMeeting', 'deleteMeeting', 'delete'];
 
 // Compared after foldText(), so case and diacritics do not matter. Anything
 // else in the cell means closed: a typo must not leave the form open.
@@ -59,17 +65,16 @@ function doPost(e) {
     if (TYPES.indexOf(type) === -1) return failure('invalid_type');
     if (!text || text.length > MAX_QUESTION) return failure('invalid_question');
 
-    // The form may have been open for days, so the deadline and the meeting
-    // are checked again here. A question typed for last month's topic should
-    // come back to its author rather than land on a different meeting.
-    var config = readConfig();
-    if (!config.open) return failure('closed');
-    if (String(body.meeting) !== config.meeting) return failure('meeting_changed');
+    // The form may have been open for days, so the meeting is checked again
+    // here: it may have closed, or been renamed or removed, in the meantime.
+    var meeting = findMeeting(readMeetings(), String(body.meeting || ''));
+    if (!meeting) return failure('meeting_changed');
+    if (!meeting.open) return failure('closed');
 
     withLock(function () {
       questionsSheet().appendRow([
         new Date(),
-        asText(config.meeting),
+        asText(meeting.id),
         asText(name),
         asText(type),
         asText(text)
@@ -82,12 +87,19 @@ function doPost(e) {
 /* Writes queue behind one another. appendRow on its own is safe, but a delete
    checks a row and then removes it by number, and a question appended or
    deleted in between would make it remove the wrong one. */
+var lockDepth = 0;
+
 function withLock(fn) {
+  // Already held by this request: creating the meetings sheet can happen
+  // inside a write that holds the lock.
+  if (lockDepth) return fn();
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
+  lockDepth++;
   try {
     return fn();
   } finally {
+    lockDepth--;
     lock.releaseLock();
   }
 }
@@ -120,37 +132,69 @@ function handleAdmin(body) {
     Utilities.sleep(1000); // slows down guessing; the endpoint is public
     return failure('wrong_password');
   }
-  if (body.action === 'config') return withLock(function () { return saveConfig(body, zone); });
+  if (body.action === 'saveMeeting') return withLock(function () { return saveMeeting(body, zone); });
+  if (body.action === 'deleteMeeting') return withLock(function () { return deleteMeeting(body, zone); });
   if (body.action === 'delete') return withLock(function () { return deleteQuestion(body, zone); });
   return buildPayload();
 }
 
-function saveConfig(body, zone) {
-  var meeting = cleanText(body.meeting);
-  var topic = cleanText(body.topic);
+/* Creates a meeting - a new tile - or changes one. `original` names the
+   meeting being edited and is empty for a new one. Its date is its id, and
+   changing the date carries its questions along, so a typo in the date can be
+   put right without losing anything. */
+function saveMeeting(body, zone) {
+  var original = cleanText(body.original);
+  var id = cleanText(body.meeting);
+  var title = cleanText(body.title);
   var deadline = cleanText(body.deadline);
-  if (!meeting || meeting.length > MAX_NAME) return failure('invalid_meeting');
-  if (topic.length > MAX_TOPIC) return failure('invalid_topic');
+  if (!id || id.length > MAX_NAME) return failure('invalid_meeting');
+  if (title.length > MAX_TOPIC) return failure('invalid_topic');
   if (deadline && !parseDeadline(deadline, zone)) return failure('invalid_deadline');
 
-  writeConfig('setkani', meeting);
-  writeConfig('tema', topic);
-  writeConfig('uzaverka', deadline);
-  writeConfig('stav', body.open ? 'otevřeno' : 'zavřeno');
+  var sheet = meetingsSheet();
+  var rows = sheet.getDataRange().getValues();
+  var target = -1;
+  var clash = false;
+  for (var i = 1; i < rows.length; i++) {
+    var rowId = cellText(rows[i][0], zone);
+    if (original && rowId === original) target = i;
+    else if (rowId === id) clash = true;
+  }
+  if (clash) return failure('meeting_exists');
+  if (original && target === -1) return failure('row_changed');
+
+  var values = [[asText(id), title ? asText(title) : '', deadline ? asText(deadline) : '',
+    body.open ? 'otevřeno' : 'zavřeno']];
+  if (target === -1) {
+    sheet.appendRow(values[0]);
+  } else {
+    sheet.getRange(target + 1, 1, 1, 4).setValues(values);
+  }
+
+  if (original && original !== id) {
+    var questions = questionsSheet();
+    var data = questions.getDataRange().getValues();
+    for (var r = 1; r < data.length; r++) {
+      if (cellText(data[r][1], zone) === original) questions.getRange(r + 1, 2).setValue(asText(id));
+    }
+  }
   return buildPayload();
 }
 
-function writeConfig(key, value) {
-  var sheet = sheetNamed(CONFIG_SHEET);
-  var cell = value ? asText(value) : '';
+// Only an empty tile can go: questions are never thrown away with their meeting.
+function deleteMeeting(body, zone) {
+  var id = cleanText(body.meeting);
+  var hasQuestions = readQuestions().some(function (row) { return row.meeting === id; });
+  if (hasQuestions) return failure('meeting_not_empty');
+  var sheet = meetingsSheet();
   var rows = sheet.getDataRange().getValues();
-  for (var i = 0; i < rows.length; i++) {
-    if (foldText(rows[i][0]) === key) {
-      sheet.getRange(i + 1, 2).setValue(cell);
-      return;
+  for (var i = rows.length - 1; i >= 1; i--) {
+    if (cellText(rows[i][0], zone) === id) {
+      sheet.deleteRow(i + 1);
+      return buildPayload();
     }
   }
-  sheet.appendRow([key, cell]);
+  return failure('row_changed');
 }
 
 // Row numbers shift when a row is removed, so the row must still hold the
@@ -169,34 +213,76 @@ function deleteQuestion(body, zone) {
 
 /* ------------------------------------------------------------------ reading */
 
-function buildPayload() {
-  var config = readConfig();
-  var byMeeting = {};
-  var order = [];
+/* Every meeting, newest first, each with its questions. A meeting id that
+   only turns up in Otazky - typed there by hand - still gets a tile, closed.
 
-  readQuestions().forEach(function (row) {
-    if (!byMeeting[row.meeting]) {
-      byMeeting[row.meeting] = { meeting: row.meeting, latest: 0, questions: [] };
-      order.push(byMeeting[row.meeting]);
-    }
-    var bucket = byMeeting[row.meeting];
-    bucket.latest = Math.max(bucket.latest, row.time);
-    bucket.questions.push({ row: row.row, name: row.name, type: row.type, text: row.text });
+   `config`, `questions` and `archive` repeat the same thing in the shape the
+   page had before tiles, for a page that is older than this script. */
+function buildPayload() {
+  var meetings = readMeetings();
+  var byId = {};
+  meetings.forEach(function (meeting) {
+    meeting.questions = [];
+    byId[meeting.id] = meeting;
   });
 
-  var archive = order
-    .filter(function (bucket) { return bucket.meeting !== config.meeting; })
-    .sort(function (a, b) { return b.latest - a.latest; })
-    .map(function (bucket) { return { meeting: bucket.meeting, questions: bucket.questions }; });
+  readQuestions().forEach(function (row) {
+    var meeting = byId[row.meeting];
+    if (!meeting) {
+      meeting = byId[row.meeting] = {
+        id: row.meeting, title: '', deadline: null,
+        enabled: false, open: false, closedReason: 'closed', questions: []
+      };
+      meetings.push(meeting);
+    }
+    meeting.questions.push({ row: row.row, name: row.name, type: row.type, text: row.text });
+  });
 
-  var current = byMeeting[config.meeting];
+  meetings.sort(function (a, b) { return a.id < b.id ? 1 : a.id > b.id ? -1 : 0; });
+
+  var current = meetings.filter(function (m) { return m.open; })[0] || meetings[0] || null;
   return {
     ok: true,
-    config: config,
-    limits: { name: MAX_NAME, question: MAX_QUESTION },
+    limits: { name: MAX_NAME, question: MAX_QUESTION, title: MAX_TOPIC },
+    meetings: meetings,
+    config: current ? {
+      meeting: current.id, topic: current.title, deadline: current.deadline,
+      enabled: current.enabled, open: current.open, closedReason: current.closedReason
+    } : { meeting: '', topic: '', deadline: null, enabled: false, open: false, closedReason: 'no-meeting' },
     questions: current ? current.questions : [],
-    archive: archive
+    archive: meetings.filter(function (m) { return m !== current; })
+      .map(function (m) { return { meeting: m.id, questions: m.questions }; })
   };
+}
+
+function findMeeting(meetings, id) {
+  return meetings.filter(function (m) { return m.id === id; })[0] || null;
+}
+
+function readMeetings() {
+  var zone = spreadsheet().getSpreadsheetTimeZone();
+  return meetingsSheet().getDataRange().getValues().slice(1)
+    .map(function (row) {
+      var id = cellText(row[0], zone);
+      var isOpen = OPEN_WORDS.indexOf(foldText(row[3])) !== -1;
+      var hasDeadline = cellText(row[2], zone) !== '';
+      var deadline = hasDeadline ? parseDeadline(row[2], zone) : null;
+
+      var reason = null;
+      if (!isOpen) reason = 'closed';
+      else if (hasDeadline && !deadline) reason = 'bad-deadline';
+      else if (deadline && new Date() > deadline) reason = 'deadline';
+
+      return {
+        id: id,
+        title: cellText(row[1], zone),
+        deadline: deadline ? deadline.toISOString() : null,
+        enabled: isOpen,
+        open: reason === null,
+        closedReason: reason
+      };
+    })
+    .filter(function (meeting) { return meeting.id; });
 }
 
 function configCells() {
@@ -205,32 +291,6 @@ function configCells() {
     cells[foldText(row[0])] = row[1];
   });
   return cells;
-}
-
-// Builds the public view field by field, which is what keeps heslo out of it.
-function readConfig() {
-  var zone = spreadsheet().getSpreadsheetTimeZone();
-  var cells = configCells();
-
-  var meeting = cellText(cells.setkani, zone);
-  var isOpen = OPEN_WORDS.indexOf(foldText(cells.stav)) !== -1;
-  var hasDeadline = cellText(cells.uzaverka, zone) !== '';
-  var deadline = hasDeadline ? parseDeadline(cells.uzaverka, zone) : null;
-
-  var reason = null;
-  if (!meeting) reason = 'no-meeting';
-  else if (!isOpen) reason = 'closed';
-  else if (hasDeadline && !deadline) reason = 'bad-deadline';
-  else if (deadline && new Date() > deadline) reason = 'deadline';
-
-  return {
-    meeting: meeting,
-    topic: cellText(cells.tema, zone),
-    deadline: deadline ? deadline.toISOString() : null,
-    enabled: isOpen,
-    open: reason === null,
-    closedReason: reason
-  };
 }
 
 function readQuestions() {
@@ -247,6 +307,40 @@ function readQuestions() {
       };
     })
     .filter(function (row) { return row.meeting && row.text; });
+}
+
+/* The meetings sheet, created the first time it is asked for. It starts with
+   the meeting Config described before there were tiles - its topic becomes the
+   tile's title - and a closed tile for every other meeting Otazky mentions, so
+   the archive arrives whole. */
+function meetingsSheet() {
+  var book = spreadsheet();
+  var sheet = book.getSheetByName(MEETINGS_SHEET);
+  if (sheet) return sheet;
+  return withLock(function () {
+    var again = book.getSheetByName(MEETINGS_SHEET);
+    if (again) return again;
+    var zone = book.getSpreadsheetTimeZone();
+    var created = book.insertSheet(MEETINGS_SHEET);
+    created.appendRow(MEETINGS_HEADER);
+    created.setFrozenRows(1);
+
+    var seen = {};
+    var config = configCells();
+    var current = cellText(config.setkani, zone);
+    if (current) {
+      created.appendRow([asText(current), config.tema ? asText(cellText(config.tema, zone)) : '',
+        deadlineText(config.uzaverka, zone) ? asText(deadlineText(config.uzaverka, zone)) : '',
+        OPEN_WORDS.indexOf(foldText(config.stav)) !== -1 ? 'otevřeno' : 'zavřeno']);
+      seen[current] = true;
+    }
+    readQuestions().forEach(function (row) {
+      if (seen[row.meeting]) return;
+      seen[row.meeting] = true;
+      created.appendRow([asText(row.meeting), '', '', 'zavřeno']);
+    });
+    return created;
+  });
 }
 
 /* Accepts a real date cell or text in 2026-11-20 18:00 or 20. 11. 2026 18:00
@@ -281,6 +375,16 @@ function parseDeadline(value, zone) {
 }
 
 /* ------------------------------------------------------------------ helpers */
+
+// A deadline cell as text parseDeadline reads the same way: a date cell at
+// midnight is a date with no time - the end of that day - and stays one.
+function deadlineText(value, zone) {
+  if (value instanceof Date) {
+    var time = Utilities.formatDate(value, zone, 'HH:mm');
+    return Utilities.formatDate(value, zone, 'yyyy-MM-dd') + (time === '00:00' ? '' : ' ' + time);
+  }
+  return cellText(value, zone);
+}
 
 // Sheets turns a typed 2026-11-20 into a Date, in Config and in Otazky alike,
 // so a meeting id has to be read back into one stable form or the two sheets

@@ -24,6 +24,9 @@ jobs:
       - name: Check the manifest against the templates
         run: python3 tools/check-manifest.py
 
+      - name: Test the questions backend
+        run: node tools/test-apps-script.js
+
       # The site is the repo minus the container bits. There is no build step:
       # these files are served exactly as they are committed.
       - name: Collect the site

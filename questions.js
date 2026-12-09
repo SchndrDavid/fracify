@@ -1,8 +1,10 @@
-/* Fracify questions: collects the questions for the club's next meeting.
+/* Fracify questions: collects the questions for the club's meetings.
  *
  * The backend is apps-script/Code.gs, a Google Apps Script web app in front of
- * a Google Sheet. Which meeting is current, and whether it is open, is decided
- * there from the sheet's Config tab, so a new meeting needs no change here.
+ * a Google Sheet. Every meeting is a row of its Setkani sheet and a tile here:
+ * the open ones are shown in full at the top, with the form, and every other
+ * one is a tile that opens on its questions. The organiser creates and edits
+ * the tiles from this page.
  */
 
 // Set in config.js, which both pages load.
@@ -17,12 +19,15 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
   var PASSWORD_KEY = 'fracify.questions.password';
 
   // value is what the sheet stores and the export prints (see TYPES in
-  // Code.gs); label is what people read.
+  // Code.gs); label is what people read; dot is the slide dot it is marked
+  // with - blue, white, red.
   var TYPES = [
-    { value: 'speed-dating', label: 'Speed dating' },
-    { value: 'téma', label: 'Thème' },
-    { value: 'návrh na debatu', label: 'Proposition de débat' }
+    { value: 'speed-dating', label: 'Speed dating', dot: 'is-speed-dating' },
+    { value: 'téma', label: 'Thème', dot: 'is-tema' },
+    { value: 'návrh na debatu', label: 'Proposition de débat', dot: 'is-debat' }
   ];
+
+  var MONTHS_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 
   var CLOSED_MESSAGES = {
     'no-meeting': 'Aucune séance n’est ouverte pour le moment.',
@@ -36,7 +41,7 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
     invalid_type: 'Choisissez un type de question.',
     invalid_question: 'Écrivez votre question.',
     closed: 'Les questions viennent d’être fermées pour cette séance.',
-    meeting_changed: 'La séance a changé entre-temps. Vérifiez la séance ci-dessus, puis renvoyez votre question.',
+    meeting_changed: 'Cette séance a changé entre-temps. Vérifiez-la, puis renvoyez votre question.',
     setup: 'Le tableau des questions est mal configuré. Prévenez l’organisateur.',
     bad_request: 'L’envoi a été refusé. Rechargez la page et réessayez.',
     server: 'Le serveur a rencontré un problème. Réessayez dans un instant.'
@@ -46,11 +51,13 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
     wrong_password: 'Mot de passe incorrect.',
     no_password: 'Aucun mot de passe n’est défini : ajoutez la ligne « heslo » à la feuille Config.',
     invalid_meeting: 'Indiquez la date de la séance.',
-    invalid_topic: 'Le thème est trop long.',
+    invalid_topic: 'Le titre est trop long.',
     invalid_deadline: 'La date limite n’est pas valide.',
+    meeting_exists: 'Il y a déjà une séance à cette date.',
+    meeting_not_empty: 'Cette séance a des questions : supprimez-les d’abord, ou fermez-la simplement.',
     row_changed: 'La liste a changé entre-temps. Vérifiez-la, puis réessayez.'
   };
-  // A code the panel does not know usually means Code.gs was not redeployed.
+  // A code the page does not know usually means Code.gs was not redeployed.
   var ADMIN_FALLBACK = 'Action impossible. Vérifiez que le script Apps Script est à jour.';
 
   /* ---------------------------------------------------------------- helpers */
@@ -87,6 +94,10 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
     } catch (err) { /* the page still works, it just asks again next time */ }
   }
 
+  function typeOf(value) {
+    return TYPES.filter(function (type) { return type.value === value; })[0] || null;
+  }
+
   // What a datetime-local input expects, in the browser's own time zone.
   function toLocalInput(iso) {
     var d = new Date(iso);
@@ -95,27 +106,49 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
       'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
 
-  // Meeting ids are free text in the sheet; a date gets written out properly.
+  function parseDay(id) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(id || '');
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  }
+
+  // Meeting ids are dates; one typed by hand in the sheet may be anything.
   function formatMeeting(id) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(id);
-    if (!m) return id;
-    return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('fr-FR', {
-      day: 'numeric', month: 'long', year: 'numeric'
-    });
+    var day = parseDay(id);
+    return day
+      ? day.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+      : id;
+  }
+
+  function meetingName(meeting) {
+    return meeting.title || (parseDay(meeting.id) ? 'Séance du ' + formatMeeting(meeting.id).replace(/^\S+ /, '') : meeting.id);
   }
 
   function questionCount(n) {
-    return n + (n > 1 ? ' questions' : ' question');
+    return n === 0 ? 'aucune question' : n + (n > 1 ? ' questions' : ' question');
+  }
+
+  function dateBadge(id) {
+    var day = parseDay(id);
+    var badge = make('div', 'date-badge' + (day ? '' : ' is-text'));
+    badge.setAttribute('aria-hidden', 'true');
+    if (day) {
+      badge.appendChild(make('b', null, String(day.getDate())));
+      badge.appendChild(make('span', null, MONTHS_SHORT[day.getMonth()]));
+    } else {
+      badge.textContent = id;
+    }
+    return badge;
+  }
+
+  function statusPill(meeting) {
+    return make('span', 'status-pill' + (meeting.open ? ' is-open' : ''),
+      meeting.open ? 'Questions ouvertes' : 'Fermée');
   }
 
   /* ---------------------------------------------------------------- network */
 
-  function parseResponse(res) {
-    return res.json();
-  }
-
   function fetchData() {
-    return fetch(QUESTIONS_API_URL, { cache: 'no-store' }).then(parseResponse);
+    return fetch(QUESTIONS_API_URL, { cache: 'no-store' }).then(function (res) { return res.json(); });
   }
 
   // text/plain keeps this a "simple" request. application/json would trigger a
@@ -125,130 +158,410 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body)
-    }).then(parseResponse);
+    }).then(function (res) { return res.json(); });
   }
 
-  /* -------------------------------------------------------------- rendering */
+  /* A script deployed before the tiles answers with one current meeting and
+     an untitled archive. It is read into the same list, so the page works
+     either side of redeploying Code.gs. */
+  function meetingsOf(data) {
+    if (data.meetings) return data.meetings;
+    var list = [];
+    var c = data.config || {};
+    if (c.meeting) {
+      list.push({ id: c.meeting, title: c.topic || '', deadline: c.deadline, enabled: c.enabled,
+        open: c.open, closedReason: c.closedReason, questions: data.questions || [] });
+    }
+    (data.archive || []).forEach(function (old) {
+      list.push({ id: old.meeting, title: '', deadline: null, enabled: false, open: false,
+        closedReason: 'closed', questions: old.questions });
+    });
+    return list;
+  }
+
+  /* ------------------------------------------------------------------ state */
 
   var ui = {
     notice: $('#notice'),
-    meeting: $('#q-meeting'),
     loading: $('#q-loading'),
-    closed: $('#q-closed'),
-    form: $('#q-form'),
-    name: $('#q-name'),
-    types: $('#q-types'),
-    text: $('#q-text'),
-    counter: $('#q-counter'),
-    trap: $('#q-trap'),
-    send: $('#q-send'),
-    status: $('#q-status'),
-    success: $('#q-success'),
-    current: $('#q-current'),
-    currentExport: $('#q-current-export'),
-    archive: $('#q-archive'),
+    home: $('#q-home'),
+    featured: $('#q-featured'),
+    past: $('#q-past'),
+    pastCount: $('#q-past-count'),
+    tiles: $('#q-tiles'),
+    detail: $('#q-detail'),
+    detailBody: $('#q-detail-body'),
+    adminBar: $('#q-admin-bar'),
     admin: $('#admin'),
     logout: $('#q-logout'),
     login: $('#q-login'),
     password: $('#q-password'),
     loginSend: $('#q-login-send'),
-    settings: $('#q-settings'),
+    loginStatus: $('#q-login-status'),
+    dialog: $('#q-meeting-dialog'),
+    dialogTitle: $('#q-meeting-dialog-title'),
+    meetingForm: $('#q-meeting-form'),
     setMeeting: $('#q-set-meeting'),
     setTopic: $('#q-set-topic'),
     setDeadline: $('#q-set-deadline'),
     setOpen: $('#q-set-open'),
     setClosed: $('#q-set-closed'),
-    settingsSend: $('#q-settings-send'),
-    adminStatus: $('#q-admin-status'),
-    adminSuccess: $('#q-admin-success')
+    meetingStatus: $('#q-meeting-status'),
+    meetingDelete: $('#q-meeting-delete'),
+    meetingCancel: $('#q-meeting-cancel'),
+    meetingSave: $('#q-meeting-save')
   };
 
-  // data is the backend's last answer; password is set while logged in.
-  var state = { meeting: '', data: null, password: '', settingsFilled: false };
+  /* data is the backend's last answer. flash holds a message to show on a
+     meeting's form after the page is drawn again, keyed by meeting id. drafts
+     keeps what is being typed into a form across those redraws. */
+  var state = { data: null, meetings: [], password: '', flash: {}, drafts: {}, editing: null };
 
   function showNotice(message) {
     ui.notice.textContent = message;
     show(ui.notice, true);
   }
 
-  function buildTypeChoices() {
+  function findMeeting(id) {
+    return state.meetings.filter(function (m) { return m.id === id; })[0] || null;
+  }
+
+  /* -------------------------------------------------------------- rendering */
+
+  // questions.html#s/2026-12-09 opens that meeting; anything else is the home.
+  function route() {
+    var m = /^#s\/(.+)$/.exec(location.hash);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  function render() {
+    renderAdmin();
+    if (!state.data) return;
+    var wanted = route();
+    var meeting = wanted ? findMeeting(wanted) : null;
+    show(ui.home, !meeting);
+    show(ui.detail, !!meeting);
+    if (meeting) {
+      clear(ui.detailBody);
+      ui.detailBody.appendChild(meetingCard(meeting));
+      document.title = meetingName(meeting) + ' — Questions du club FRAC';
+    } else {
+      renderHome();
+      document.title = 'Questions des séances — club FRAC';
+    }
+  }
+
+  function renderHome() {
+    show(ui.loading, false);
+    clear(ui.featured);
+    var open = state.meetings.filter(function (m) { return m.open; });
+    open.forEach(function (meeting) { ui.featured.appendChild(meetingCard(meeting)); });
+    if (!open.length) {
+      var empty = make('div', 'pane q-block');
+      empty.appendChild(make('h2', 'q-title', 'Pas de séance ouverte pour le moment'));
+      empty.appendChild(make('p', 'muted q-hint',
+        'Les questions pour la prochaine séance s’ouvriront ici. En attendant, parcourez celles des séances passées.'));
+      ui.featured.appendChild(empty);
+    }
+
+    clear(ui.tiles);
+    var others = state.meetings.filter(function (m) { return !m.open; });
+    if (state.password) ui.tiles.appendChild(newTile());
+    others.forEach(function (meeting) { ui.tiles.appendChild(tile(meeting)); });
+    ui.pastCount.textContent = String(others.length);
+    show(ui.past, others.length > 0 || !!state.password);
+  }
+
+  /* A tile: the date as on the Instagram post, the title, and how many
+     questions of each type it collected. */
+  function tile(meeting) {
+    var card = make('a', 'tile');
+    card.href = '#s/' + encodeURIComponent(meeting.id);
+
+    var top = make('div', 'tile-top');
+    top.appendChild(dateBadge(meeting.id));
+    var text = make('div');
+    text.appendChild(make('div', 'tile-title', meetingName(meeting)));
+    if (meeting.title && parseDay(meeting.id)) text.appendChild(make('div', 'tile-sub', formatMeeting(meeting.id)));
+    top.appendChild(text);
+    card.appendChild(top);
+
+    var foot = make('div', 'tile-foot');
+    foot.appendChild(make('span', null, questionCount(meeting.questions.length)));
+    var types = make('span', 'tile-types');
+    TYPES.forEach(function (type) {
+      var n = meeting.questions.filter(function (q) { return q.type === type.value; }).length;
+      if (!n) return;
+      var item = make('span');
+      item.title = type.label;
+      item.appendChild(make('i', 'type-dot ' + type.dot));
+      item.appendChild(document.createTextNode(String(n)));
+      types.appendChild(item);
+    });
+    foot.appendChild(types);
+    card.appendChild(foot);
+    return card;
+  }
+
+  function newTile() {
+    var card = make('button', 'tile tile-new');
+    card.type = 'button';
+    card.appendChild(make('b', null, '+'));
+    card.appendChild(make('span', null, 'Nouvelle séance'));
+    card.onclick = function () { openMeetingDialog(null); };
+    return card;
+  }
+
+  /* One meeting in full: its head, the form while it is open, and its
+     questions grouped by type. */
+  function meetingCard(meeting) {
+    var card = make('section', 'pane seance');
+    card.setAttribute('aria-label', meetingName(meeting));
+
+    var head = make('div', 'seance-head');
+    head.appendChild(dateBadge(meeting.id));
+    var headText = make('div', 'seance-head-text');
+    if (meeting.open) headText.appendChild(make('div', 'seance-kicker', 'Prochaine séance'));
+    headText.appendChild(make('h2', 'seance-title', meetingName(meeting)));
+    var meta = make('div', 'seance-meta');
+    meta.appendChild(statusPill(meeting));
+    if (parseDay(meeting.id) && meeting.title) meta.appendChild(make('span', null, formatMeeting(meeting.id)));
+    if (meeting.deadline && meeting.open) {
+      meta.appendChild(make('span', null, 'Jusqu’au ' + new Date(meeting.deadline).toLocaleString('fr-FR', {
+        day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'
+      })));
+    }
+    meta.appendChild(make('span', null, questionCount(meeting.questions.length)));
+    headText.appendChild(meta);
+    head.appendChild(headText);
+    if (state.password) {
+      var edit = make('button', 'btn btn-ghost btn-small', 'Modifier');
+      edit.type = 'button';
+      edit.onclick = function () { openMeetingDialog(meeting); };
+      head.appendChild(edit);
+    }
+    card.appendChild(head);
+
+    var body = make('div', 'seance-body' + (meeting.open ? '' : ' is-single'));
+    if (meeting.open) body.appendChild(questionForm(meeting));
+    else if (meeting.enabled && meeting.closedReason && meeting.closedReason !== 'closed') {
+      var closed = make('div', 'seance-form');
+      closed.appendChild(make('div', 'q-closed', CLOSED_MESSAGES[meeting.closedReason]));
+      body.appendChild(closed);
+      body.classList.remove('is-single');
+    }
+
+    var list = make('div', 'seance-list');
+    var listHead = make('div', 'seance-list-head');
+    var titleWrap = make('div');
+    titleWrap.appendChild(make('h3', 'seance-section-title', meeting.open ? 'Déjà proposées' : 'Les questions'));
+    if (meeting.open) {
+      titleWrap.appendChild(make('p', 'muted q-hint',
+        'Jetez-y un œil avant d’envoyer : si votre question y est déjà, inutile de la reposer.'));
+    }
+    listHead.appendChild(titleWrap);
+    if (meeting.questions.length) listHead.appendChild(buildExportButton(meeting.questions));
+    list.appendChild(listHead);
+    if (meeting.questions.length) {
+      list.appendChild(buildGroups(meeting));
+    } else {
+      list.appendChild(make('p', 'q-empty', 'Aucune question pour l’instant.'));
+    }
+    body.appendChild(list);
+    card.appendChild(body);
+    return card;
+  }
+
+  /* The form for one open meeting. Its ids carry the meeting's, so two open
+     meetings on one page do not share a label. */
+  function questionForm(meeting) {
+    var key = meeting.id.replace(/[^\w-]/g, '_');
+    var draft = state.drafts[meeting.id] || {};
+    var wrap = make('div', 'seance-form');
+    wrap.appendChild(make('h3', 'seance-section-title', 'Proposer une question'));
+    wrap.appendChild(make('p', 'muted q-hint', 'Une question par envoi : elle ira telle quelle sur une diapositive.'));
+
+    var form = make('form', 'fields');
+    form.noValidate = true;
+    form.style.marginTop = '18px';
+
+    var nameField = make('div', 'field');
+    var nameLabel = make('label', null, 'Votre nom');
+    nameLabel.htmlFor = 'q-name-' + key;
+    var name = make('input');
+    name.type = 'text';
+    name.id = nameLabel.htmlFor;
+    name.autocomplete = 'name';
+    name.maxLength = (state.data.limits && state.data.limits.name) || 60;
+    name.value = draft.name != null ? draft.name : readStored(NAME_KEY);
+    nameField.appendChild(nameLabel);
+    nameField.appendChild(name);
+    form.appendChild(nameField);
+
+    var typeField = make('fieldset', 'field q-fieldset');
+    typeField.appendChild(make('legend', 'field-label', 'Type de question'));
+    var types = make('div', 'q-types');
     TYPES.forEach(function (type) {
       var label = make('label', 'q-type');
       var input = make('input');
       input.type = 'radio';
-      input.name = 'q-type';
+      input.name = 'q-type-' + key;
       input.value = type.value;
+      input.checked = draft.type === type.value;
       label.appendChild(input);
-      label.appendChild(make('span', null, type.label));
-      ui.types.appendChild(label);
+      var span = make('span');
+      span.appendChild(make('i', 'type-dot ' + type.dot));
+      span.appendChild(document.createTextNode(type.label));
+      label.appendChild(span);
+      types.appendChild(label);
     });
-  }
+    typeField.appendChild(types);
+    form.appendChild(typeField);
 
-  function selectedType() {
-    var checked = ui.types.querySelector('input:checked');
-    return checked ? checked.value : '';
-  }
+    var textField = make('div', 'field');
+    var textLabel = make('label', null, 'Votre question');
+    textLabel.htmlFor = 'q-text-' + key;
+    var text = make('textarea');
+    text.id = textLabel.htmlFor;
+    text.rows = 4;
+    text.maxLength = (state.data.limits && state.data.limits.question) || 500;
+    text.value = draft.text || '';
+    var counter = make('p', 'field-note');
+    function count() { counter.textContent = text.value.length + ' / ' + text.maxLength; }
+    count();
+    textField.appendChild(textLabel);
+    textField.appendChild(text);
+    textField.appendChild(counter);
+    form.appendChild(textField);
 
-  function updateCounter() {
-    ui.counter.textContent = ui.text.value.length + ' / ' + ui.text.maxLength;
-  }
+    // Hidden from people, tempting to bots. Not display:none, which many bots
+    // know to skip.
+    var trapWrap = make('div', 'q-trap');
+    trapWrap.setAttribute('aria-hidden', 'true');
+    var trap = make('input');
+    trap.type = 'text';
+    trap.tabIndex = -1;
+    trap.autocomplete = 'off';
+    trap.name = 'website';
+    trapWrap.appendChild(trap);
+    form.appendChild(trapWrap);
 
-  function renderMeeting(config) {
-    var parts = [];
-    if (config.meeting) {
-      var title = formatMeeting(config.meeting);
-      parts.push((title === config.meeting ? 'Séance : ' : 'Séance du ') + title);
+    var submitRow = make('div', 'q-submit');
+    var send = make('button', 'btn btn-primary', 'Envoyer');
+    send.type = 'submit';
+    submitRow.appendChild(send);
+    form.appendChild(submitRow);
+
+    var status = make('p', 'field-warn is-error is-hidden');
+    status.setAttribute('role', 'alert');
+    var success = make('p', 'q-success is-hidden');
+    success.setAttribute('role', 'status');
+    form.appendChild(status);
+    form.appendChild(success);
+
+    var flash = state.flash[meeting.id];
+    if (flash) {
+      (flash.error ? status : success).textContent = flash.message;
+      show(flash.error ? status : success, true);
+      delete state.flash[meeting.id];
     }
-    if (config.topic) parts.push('Thème : ' + config.topic);
-    if (config.deadline && config.open) {
-      parts.push('Date limite : ' + new Date(config.deadline).toLocaleString('fr-FR', {
-        dateStyle: 'long', timeStyle: 'short'
-      }));
+
+    function selectedType() {
+      var checked = types.querySelector('input:checked');
+      return checked ? checked.value : '';
     }
-    ui.meeting.textContent = parts.join(' · ');
-    show(ui.meeting, parts.length > 0);
+    function remember() {
+      state.drafts[meeting.id] = { name: name.value, type: selectedType(), text: text.value };
+    }
+    function fail(message) {
+      status.textContent = message;
+      show(status, true);
+      show(success, false);
+    }
+
+    name.addEventListener('input', remember);
+    text.addEventListener('input', function () { count(); remember(); });
+    types.addEventListener('change', remember);
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      show(status, false);
+      show(success, false);
+      var values = { name: name.value.trim(), type: selectedType(), text: text.value.trim() };
+      if (!values.name) return fail(ERROR_MESSAGES.invalid_name);
+      if (!values.type) return fail(ERROR_MESSAGES.invalid_type);
+      if (!values.text) return fail(ERROR_MESSAGES.invalid_question);
+
+      send.disabled = true;
+      send.textContent = 'Envoi…';
+      postJson({
+        meeting: meeting.id,
+        name: values.name,
+        type: values.type,
+        text: values.text,
+        honeypot: trap.value
+      }).then(function (data) {
+        if (!data.ok) {
+          console.error('Questions backend said:', data.error, data.detail);
+          // What was typed stays in the form, so it can be sent again.
+          if (data.error === 'closed' || data.error === 'meeting_changed') {
+            state.flash[meeting.id] = { error: true, message: ERROR_MESSAGES[data.error] };
+            return load();
+          }
+          fail(ERROR_MESSAGES[data.error] || ERROR_MESSAGES.server);
+          return null;
+        }
+        writeStored(NAME_KEY, values.name);
+        state.drafts[meeting.id] = { name: values.name, type: values.type, text: '' };
+        state.flash[meeting.id] = { message: 'Merci, votre question a bien été envoyée.' };
+        accept(data);
+        return null;
+      }).catch(function (err) {
+        // The row may have been written even though the answer never arrived,
+        // so refresh the list: the author can see whether to send it again.
+        console.error(err);
+        state.flash[meeting.id] = { error: true,
+          message: 'L’envoi n’a pas abouti. Vérifiez la liste : si votre question n’y est pas, réessayez.' };
+        return load();
+      }).then(function () {
+        send.disabled = false;
+        send.textContent = 'Envoyer';
+      });
+    });
+
+    wrap.appendChild(form);
+    return wrap;
   }
 
-  function renderForm(data) {
-    var config = data.config;
-    ui.name.maxLength = data.limits.name;
-    ui.text.maxLength = data.limits.question;
-    updateCounter();
-    show(ui.loading, false);
-    show(ui.form, config.open);
-    show(ui.closed, !config.open);
-    ui.closed.textContent = CLOSED_MESSAGES[config.closedReason] || CLOSED_MESSAGES.closed;
-  }
-
-  /* One block per type, in the form's order. A type edited by hand in the sheet
-     lands under "Autres" rather than disappearing. */
-  function buildGroups(questions, meeting) {
+  /* One block per type, in the form's order, each marked with its slide dot.
+     A type edited by hand in the sheet lands under "Autres". */
+  function buildGroups(meeting) {
     var wrap = make('div', 'q-groups');
-    var known = TYPES.map(function (type) { return type.value; });
     var groups = TYPES.map(function (type) {
-      return {
-        label: type.label,
-        items: questions.filter(function (q) { return q.type === type.value; })
-      };
+      return { type: type, items: meeting.questions.filter(function (q) { return q.type === type.value; }) };
     });
     groups.push({
-      label: 'Autres',
-      items: questions.filter(function (q) { return known.indexOf(q.type) === -1; })
+      type: { label: 'Autres', dot: '' },
+      items: meeting.questions.filter(function (q) { return !typeOf(q.type); })
     });
 
     groups.forEach(function (group) {
       if (!group.items.length) return;
       var block = make('div', 'q-group');
-      var title = make('h3', 'group-title', group.label);
+      var title = make('h4', 'q-group-title');
+      title.appendChild(make('i', 'type-dot ' + group.type.dot));
+      title.appendChild(make('span', null, group.type.label));
       title.appendChild(make('span', 'group-count', String(group.items.length)));
       block.appendChild(title);
 
       var list = make('ul', 'q-list');
       group.items.forEach(function (q) {
         var item = make('li', 'q-item');
-        item.appendChild(make('p', 'q-item-text', q.text));
-        item.appendChild(make('p', 'q-item-author', q.name));
-        if (state.password && q.row) item.appendChild(buildDeleteButton(q, meeting));
+        var main = make('div', 'q-item-main');
+        main.appendChild(make('p', 'q-item-text', q.text));
+        main.appendChild(make('p', 'q-item-author', q.name));
+        item.appendChild(main);
+        if (state.password && q.row) item.appendChild(buildDeleteButton(q, meeting.id));
         list.appendChild(item);
       });
       block.appendChild(list);
@@ -304,54 +617,11 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
     return wrap;
   }
 
-  function renderCurrent(questions) {
-    clear(ui.current);
-    clear(ui.currentExport);
-    if (!questions.length) {
-      ui.current.appendChild(make('p', 'muted q-empty', 'Aucune question pour l’instant.'));
-      return;
-    }
-    ui.current.appendChild(buildGroups(questions, state.meeting));
-    ui.currentExport.appendChild(buildExportButton(questions));
-  }
-
-  function renderArchive(archive) {
-    clear(ui.archive);
-    if (!archive.length) {
-      ui.archive.appendChild(make('p', 'muted q-empty', 'Rien dans les archives pour l’instant.'));
-      return;
-    }
-    archive.forEach(function (meeting) {
-      var details = make('details', 'q-archive-item');
-      var summary = make('summary');
-      summary.appendChild(make('span', 'q-archive-name', formatMeeting(meeting.meeting)));
-      summary.appendChild(make('span', 'group-count', questionCount(meeting.questions.length)));
-      details.appendChild(summary);
-
-      var body = make('div', 'q-archive-body');
-      body.appendChild(buildExportButton(meeting.questions));
-      body.appendChild(buildGroups(meeting.questions, meeting.meeting));
-      details.appendChild(body);
-      ui.archive.appendChild(details);
-    });
-  }
-
-  function render(data) {
+  function accept(data) {
     state.data = data;
-    state.meeting = data.config.meeting;
-    renderMeeting(data.config);
-    renderForm(data);
-    renderCurrent(data.questions);
-    renderArchive(data.archive);
-    renderAdmin();
-  }
-
-  function showLoadError(err) {
-    console.error('Could not read the questions. Check that QUESTIONS_API_URL ends in /exec ' +
-      'and that the deployment has "Who has access: Anyone".', err);
-    show(ui.loading, false);
-    show(ui.meeting, false);
-    showNotice('Impossible de charger les questions. Vérifiez votre connexion, puis rechargez la page.');
+    state.meetings = meetingsOf(data);
+    show(ui.notice, false);
+    render();
   }
 
   function load() {
@@ -359,122 +629,60 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
       if (!data.ok) {
         console.error('Questions backend said:', data.error, data.detail);
         show(ui.loading, false);
-        show(ui.meeting, false);
         showNotice(ERROR_MESSAGES[data.error] || ERROR_MESSAGES.server);
         return;
       }
-      show(ui.notice, false);
-      render(data);
-    }).catch(showLoadError);
-  }
-
-  /* ------------------------------------------------------------- submitting */
-
-  function showError(message) {
-    ui.status.textContent = message;
-    show(ui.status, true);
-    show(ui.success, false);
-  }
-
-  function submit(event) {
-    event.preventDefault();
-    show(ui.status, false);
-    show(ui.success, false);
-
-    var name = ui.name.value.trim();
-    var type = selectedType();
-    var text = ui.text.value.trim();
-    if (!name) return showError(ERROR_MESSAGES.invalid_name);
-    if (!type) return showError(ERROR_MESSAGES.invalid_type);
-    if (!text) return showError(ERROR_MESSAGES.invalid_question);
-
-    ui.send.disabled = true;
-    ui.send.textContent = 'Envoi…';
-
-    postJson({
-      meeting: state.meeting,
-      name: name,
-      type: type,
-      text: text,
-      honeypot: ui.trap.value
-    }).then(function (data) {
-      if (!data.ok) {
-        console.error('Questions backend said:', data.error, data.detail);
-        showError(ERROR_MESSAGES[data.error] || ERROR_MESSAGES.server);
-        // What was typed stays in the form, so it can be sent again.
-        if (data.error === 'closed' || data.error === 'meeting_changed') return load();
-        return;
-      }
-      writeStored(NAME_KEY, name);
-      ui.text.value = '';
-      render(data);
-      ui.success.textContent = 'Merci, votre question a bien été envoyée.';
-      show(ui.success, true);
+      accept(data);
     }).catch(function (err) {
-      // The row may have been written even though the answer never arrived, so
-      // refresh the list: the author can see whether it needs sending again.
-      console.error(err);
-      showError('L’envoi n’a pas abouti. Vérifiez la liste ci-dessous : si votre question n’y est pas, réessayez.');
-      return load();
-    }).then(function () {
-      ui.send.disabled = false;
-      ui.send.textContent = 'Envoyer';
+      console.error('Could not read the questions. Check that FRACIFY_QUESTIONS_API in config.js ' +
+        'ends in /exec and that the deployment has "Who has access: Anyone".', err);
+      show(ui.loading, false);
+      showNotice('Impossible de charger les questions. Vérifiez votre connexion, puis rechargez la page.');
     });
   }
 
   /* -------------------------------------------------------------- organiser */
 
-  /* The panel only appears at questions.html#admin, or in a browser that is
-     already logged in. The backend checks the password on every action; this
-     is only about not showing a login box to every member. */
+  /* The login box only appears at questions.html#admin. Once logged in, the
+     page itself becomes the panel: a "Nouvelle séance" tile, "Modifier" on
+     every meeting and "Supprimer" on every question. The backend checks the
+     password on every action; this is only about what is shown. */
   function renderAdmin() {
     var loggedIn = !!state.password;
-    show(ui.admin, loggedIn || location.hash === '#admin');
-    show(ui.login, !loggedIn);
-    show(ui.settings, loggedIn);
-    show(ui.logout, loggedIn);
-    // Once only: a later refresh must not overwrite what is being typed.
-    if (loggedIn && state.data && !state.settingsFilled) fillSettings(state.data.config);
+    show(ui.adminBar, loggedIn);
+    show(ui.admin, !loggedIn && location.hash === '#admin');
   }
 
-  function fillSettings(config) {
-    ui.setMeeting.value = /^\d{4}-\d{2}-\d{2}$/.test(config.meeting) ? config.meeting : '';
-    ui.setTopic.value = config.topic;
-    ui.setDeadline.value = config.deadline ? toLocalInput(config.deadline) : '';
-    ui.setOpen.checked = config.enabled !== false;
-    ui.setClosed.checked = config.enabled === false;
-    state.settingsFilled = true;
+  function showLoginError(message) {
+    ui.loginStatus.textContent = message || '';
+    show(ui.loginStatus, !!message);
   }
 
-  function showAdminMessage(error, success) {
-    ui.adminStatus.textContent = error || '';
-    ui.adminSuccess.textContent = success || '';
-    show(ui.adminStatus, !!error);
-    show(ui.adminSuccess, !!success);
+  function showMeetingError(message) {
+    ui.meetingStatus.textContent = message || '';
+    show(ui.meetingStatus, !!message);
   }
 
   function logOut() {
     state.password = '';
-    state.settingsFilled = false;
     writeStored(PASSWORD_KEY, '');
-    if (state.data) render(state.data);
-    else renderAdmin();
+    render();
   }
 
-  // Shared by every panel action. Resolves to the new data, or to null once the
-  // failure has been reported in the panel.
-  function adminRequest(body) {
+  // Shared by every organiser action. Resolves to the new data, or to null
+  // once the failure has been reported through `report`.
+  function adminRequest(body, report) {
     body.password = body.password || state.password;
     return postJson(body).then(function (data) {
       if (data.ok) return data;
       console.error('Questions backend said:', data.error, data.detail);
-      if (data.error === 'wrong_password') logOut();
-      showAdminMessage(ADMIN_MESSAGES[data.error] || ADMIN_FALLBACK);
+      if (data.error === 'wrong_password' && state.password) logOut();
+      report(ADMIN_MESSAGES[data.error] || ADMIN_FALLBACK);
       if (data.error === 'row_changed') load();
       return null;
     }).catch(function (err) {
       console.error(err);
-      showAdminMessage('Le serveur ne répond pas. Vérifiez la page, puis réessayez.');
+      report('Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.');
       return null;
     });
   }
@@ -482,51 +690,98 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
   function submitLogin(event) {
     event.preventDefault();
     var password = ui.password.value;
-    if (!password) return showAdminMessage(ADMIN_MESSAGES.wrong_password);
-    showAdminMessage();
+    if (!password) return showLoginError(ADMIN_MESSAGES.wrong_password);
+    showLoginError();
     ui.loginSend.disabled = true;
-    adminRequest({ action: 'login', password: password }).then(function (data) {
+    adminRequest({ action: 'login', password: password }, showLoginError).then(function (data) {
       ui.loginSend.disabled = false;
       if (!data) return;
       state.password = password;
       ui.password.value = '';
       writeStored(PASSWORD_KEY, password);
-      render(data);
+      if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
+      accept(data);
     });
   }
 
-  function submitSettings(event) {
+  function openDialog() {
+    if (ui.dialog.showModal) ui.dialog.showModal();
+    else ui.dialog.setAttribute('open', '');
+  }
+
+  function closeDialog() {
+    if (ui.dialog.close) ui.dialog.close();
+    else ui.dialog.removeAttribute('open');
+  }
+
+  // meeting is null for a new tile.
+  function openMeetingDialog(meeting) {
+    state.editing = meeting;
+    showMeetingError();
+    ui.dialogTitle.textContent = meeting ? 'Modifier la séance' : 'Nouvelle séance';
+    ui.setMeeting.value = meeting && parseDay(meeting.id) ? meeting.id : '';
+    ui.setTopic.value = meeting ? meeting.title : '';
+    ui.setDeadline.value = meeting && meeting.deadline ? toLocalInput(meeting.deadline) : '';
+    var open = meeting ? meeting.enabled !== false : true;
+    ui.setOpen.checked = open;
+    ui.setClosed.checked = !open;
+    show(ui.meetingDelete, !!meeting);
+    ui.meetingDelete.disabled = !!(meeting && meeting.questions.length);
+    ui.meetingDelete.title = meeting && meeting.questions.length
+      ? 'Seule une séance sans questions peut être supprimée.' : '';
+    openDialog();
+    (meeting ? ui.setTopic : ui.setMeeting).focus();
+  }
+
+  function submitMeeting(event) {
     event.preventDefault();
-    if (!ui.setMeeting.value) return showAdminMessage(ADMIN_MESSAGES.invalid_meeting);
-    showAdminMessage();
-    ui.settingsSend.disabled = true;
+    if (!ui.setMeeting.value) return showMeetingError(ADMIN_MESSAGES.invalid_meeting);
+    showMeetingError();
+    var original = state.editing ? state.editing.id : '';
+    ui.meetingSave.disabled = true;
     adminRequest({
-      action: 'config',
+      action: 'saveMeeting',
+      original: original,
       meeting: ui.setMeeting.value,
-      topic: ui.setTopic.value,
+      title: ui.setTopic.value,
       deadline: ui.setDeadline.value,
       open: ui.setOpen.checked
-    }).then(function (data) {
-      ui.settingsSend.disabled = false;
+    }, showMeetingError).then(function (data) {
+      ui.meetingSave.disabled = false;
       if (!data) return;
-      render(data);
-      fillSettings(data.config);
-      showAdminMessage('', 'Enregistré.');
+      closeDialog();
+      // A meeting whose date changed moves to its new address.
+      if (original && route() === original && original !== ui.setMeeting.value) {
+        location.hash = '#s/' + encodeURIComponent(ui.setMeeting.value);
+      }
+      accept(data);
     });
   }
 
-  function buildDeleteButton(q, meeting) {
+  function deleteMeeting() {
+    var meeting = state.editing;
+    if (!meeting || !window.confirm('Supprimer la séance « ' + meetingName(meeting) + ' » ?')) return;
+    ui.meetingDelete.disabled = true;
+    adminRequest({ action: 'deleteMeeting', meeting: meeting.id }, showMeetingError).then(function (data) {
+      ui.meetingDelete.disabled = false;
+      if (!data) return;
+      closeDialog();
+      if (route() === meeting.id) location.hash = '';
+      accept(data);
+    });
+  }
+
+  function buildDeleteButton(q, meetingId) {
     var button = make('button', 'btn btn-ghost btn-small q-item-delete', 'Supprimer');
     button.type = 'button';
     button.onclick = function () {
       if (!window.confirm('Supprimer cette question ?\n\n' + q.text)) return;
       button.disabled = true;
-      adminRequest({ action: 'delete', row: q.row, meeting: meeting, text: q.text }).then(function (data) {
-        button.disabled = false;
-        if (!data) return;
-        showAdminMessage();
-        render(data);
-      });
+      adminRequest({ action: 'delete', row: q.row, meeting: meetingId, text: q.text }, showNotice)
+        .then(function (data) {
+          button.disabled = false;
+          if (data) accept(data);
+        });
     };
     return button;
   }
@@ -534,21 +789,21 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
   /* ------------------------------------------------------------------- boot */
 
   function boot() {
-    buildTypeChoices();
-    ui.name.value = readStored(NAME_KEY);
     state.password = readStored(PASSWORD_KEY);
-    ui.text.addEventListener('input', updateCounter);
-    ui.form.addEventListener('submit', submit);
     ui.login.addEventListener('submit', submitLogin);
-    ui.settings.addEventListener('submit', submitSettings);
     ui.logout.addEventListener('click', logOut);
-    window.addEventListener('hashchange', renderAdmin);
+    ui.meetingForm.addEventListener('submit', submitMeeting);
+    ui.meetingCancel.addEventListener('click', closeDialog);
+    ui.meetingDelete.addEventListener('click', deleteMeeting);
+    window.addEventListener('hashchange', function () {
+      render();
+      if (route()) window.scrollTo(0, 0);
+    });
     renderAdmin();
 
     if (!QUESTIONS_API_URL) {
       console.error('FRACIFY_QUESTIONS_API is empty: paste the web app URL into config.js.');
       show(ui.loading, false);
-      show(ui.meeting, false);
       showNotice('La collecte des questions n’est pas encore configurée.');
       return;
     }

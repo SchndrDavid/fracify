@@ -283,6 +283,7 @@ python3 tools/make-thumbs.py                   # redraw the picker thumbnails
 pip install pillow
 python3 tools/fidelity-test.py                 # all eleven templates
 python3 tools/fidelity-test.py post --stress   # plus a long-text pass
+node tools/test-apps-script.js                 # the questions backend
 ```
 
 For each template, headless Chrome renders the untouched file and the same file
@@ -337,9 +338,15 @@ downscale-and-upscale that looks the same behind a panel.
 ## Meeting questions
 
 `questions.html` is a separate page, with its own link to hand out, where members
-send questions for the next meeting and see what others have already sent. It
-is the one part of the project that talks to a server: `questions.js` reads and
-writes a Google Sheet through the Apps Script web app in
+send questions for the club's meetings. Every meeting is a tile: the one open
+for questions is shown in full at the top, with the form and what has already
+been sent, and every other one is a tile below — its date, its title, how many
+questions of each type it collected — that opens on its questions at
+`questions.html#s/2026-12-09`. The type of a question is marked with the slide
+dots: blue for speed dating, white for a theme, red for a debate.
+
+It is the one part of the project that talks to a server: `questions.js` reads
+and writes a Google Sheet through the Apps Script web app in
 [apps-script/Code.gs](apps-script/Code.gs). The web app's URL is in
 [config.js](config.js), which both pages load.
 
@@ -353,27 +360,34 @@ its slots — the rest are emptied, rather than keeping last week's questions �
 a type with nothing ticked is left alone. Each slide is still worth a look with
 **Suivant** before exporting, because a long question shrinks to fit.
 
-The spreadsheet has two sheets. `Otazky` has a header row and the columns
-timestamp, setkání, jméno, typ, otázka. `Config` holds the current meeting, as a
-key in column A and its value in column B:
+The spreadsheet has three sheets, none of which has to be edited by hand once
+the password is in:
 
-| Key | Example | Meaning |
+| Sheet | Columns | What it is |
 | --- | --- | --- |
-| `setkani` | `2026-11-20` | meeting id; a `YYYY-MM-DD` date is shown written out |
-| `tema` | `Le cinéma français` | topic shown above the form |
-| `uzaverka` | `2026-11-19 20:00` | deadline; a date with no time means the end of that day, a time written out — `00:00` included — is taken as written; empty means none |
-| `stav` | `otevřeno` | `otevřeno`, `ano`, `open` or `ouvert` opens the form; anything else closes it |
+| `Setkani` | id, název, uzávěrka, stav | one row per meeting, one tile on the page |
+| `Otazky` | timestamp, setkání, jméno, typ, otázka | one row per question |
+| `Config` | key, value | only `heslo`, the organiser's password, is still read |
 
-A new meeting is a change to `Config` and nothing else, and it needs no visit to
-the sheet: `questions.html#admin` opens a panel that writes those four keys and
-lets the organiser delete questions. Its password is a fifth row in `Config`,
-`heslo`, set by hand once; no endpoint ever returns it, and with no such row the
-panel stays off. The backend checks it on every action. The browser keeps it in
+A meeting's id is its date, `2026-12-09`. Its deadline is optional; a date with
+no time means the end of that day, and a time written out — `00:00` included —
+is taken as written. Its state is `otevřeno` or `zavřeno`; a meeting takes
+questions while it is open and its deadline has not passed. Several can be open
+at once, and each gets its own form.
+
+`Setkani` is created by the script the first time it runs, from what the sheet
+held before there were tiles: the meeting `Config` described — its `tema`
+becomes the tile's title — and a closed, untitled tile for every other meeting
+`Otazky` mentions. Nothing in `Config` or `Otazky` is changed by that.
+
+The organiser opens `questions.html#admin` and logs in with `heslo`; no
+endpoint ever returns it, and with no such row the panel stays off. Logged in,
+the page itself becomes the panel: a **Nouvelle séance** tile, **Modifier** on
+every meeting — date, title, deadline, open or closed — and **Supprimer** on
+every question. Changing a meeting's date carries its questions along. Only a
+meeting with no questions can be deleted; one that is over is simply closed.
+The backend checks the password on every action. The browser keeps it in
 `localStorage` until **Se déconnecter**, so log out on a shared computer.
-
-Questions whose meeting differs from `setkani` become the archive. Past topics
-are not kept, since `Config` is overwritten, so the archive shows meeting ids
-only.
 
 A few things the code does that are easy to undo by accident:
 
@@ -382,7 +396,10 @@ A few things the code does that are easy to undo by accident:
 - **Every written value starts with an apostrophe.** Otherwise Sheets runs a
   question starting with `=` as a formula and turns `1/2` into a date.
 - **Date cells are normalised on read.** Sheets converts a typed `2026-11-20`
-  into a date, which would stop `Config` and `Otazky` matching.
+  into a date, which would stop `Setkani` and `Otazky` matching.
+- **The page reads either answer.** The script still sends the single current
+  meeting and the archive the page used before tiles, and the page understands
+  that older answer too, so neither has to be deployed first.
 - **The name lives outside the `fracify.v1.` storage prefix,** which belongs to
   the editor's drafts.
 - **Every write holds the script lock.** A delete checks a row and then removes
@@ -394,6 +411,8 @@ on the clipboard as `typ | jméno | otázka`.
 
 After changing `Code.gs`, publish it through *Deploy → Manage deployments → Edit
 → Version: New version*, which keeps the URL. A new deployment gets a new URL.
+`node tools/test-apps-script.js` runs it against an in-memory sheet first, and
+the Pages workflow runs the same test on every push.
 
 ## Known quirk
 

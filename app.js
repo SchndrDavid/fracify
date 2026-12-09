@@ -1133,9 +1133,10 @@
     body.appendChild(make('div', 'card-name', entry.name));
     body.appendChild(meta);
 
+    /* Not loading="lazy": the image only joins the page once it has loaded,
+     * and a lazy image that is not in the page is never loaded at all. */
     var shot = new Image();
     shot.alt = '';
-    shot.loading = 'lazy';
     shot.onload = function () {
       thumb.replaceChild(shot, fallback);
       meta.textContent = entry.pair
@@ -1801,9 +1802,9 @@
    * and only when asked. */
 
   var QUESTION_TYPES = [
-    { value: 'speed-dating', label: 'Speed dating' },
-    { value: 'téma', label: 'Thème' },
-    { value: 'návrh na debatu', label: 'Proposition de débat' }
+    { value: 'speed-dating', label: 'Speed dating', dot: 'is-speed-dating' },
+    { value: 'téma', label: 'Thème', dot: 'is-tema' },
+    { value: 'návrh na debatu', label: 'Proposition de débat', dot: 'is-debat' }
   ];
 
   var FRENCH_MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet',
@@ -1850,13 +1851,24 @@
     return '« ' + t + ' »';
   }
 
+  /* Open meetings first - that is almost always the one being prepared - then
+   * the rest, newest first. A backend older than the meeting tiles answers in
+   * its own shape, with one current meeting and an untitled archive. */
   function importMeetings() {
     var data = importState.data;
     if (!data) return [];
-    var list = [{ meeting: data.config.meeting, topic: data.config.topic, questions: data.questions }];
-    (data.archive || []).forEach(function (old) {
-      list.push({ meeting: old.meeting, topic: '', questions: old.questions });
-    });
+    var list;
+    if (data.meetings) {
+      list = data.meetings.map(function (m) {
+        return { meeting: m.id, topic: m.title, open: m.open, questions: m.questions };
+      });
+      list = list.filter(function (m) { return m.open; }).concat(list.filter(function (m) { return !m.open; }));
+    } else {
+      list = [{ meeting: data.config.meeting, topic: data.config.topic, open: data.config.open, questions: data.questions }];
+      (data.archive || []).forEach(function (old) {
+        list.push({ meeting: old.meeting, topic: '', open: false, questions: old.questions });
+      });
+    }
     return list.filter(function (item) { return item.meeting; });
   }
 
@@ -1882,9 +1894,10 @@
     fetch(api, { cache: 'no-store' }).then(function (res) { return res.json(); }).then(function (data) {
       if (!data || !data.ok) throw new Error((data && data.error) || 'bad answer');
       importState.data = data;
-      importMeetings().forEach(function (item, i) {
-        var option = make('option', null, meetingTitle(item.meeting) +
-          (i === 0 ? ' (séance en cours)' : '') + ' — ' + item.questions.length + ' q.');
+      importMeetings().forEach(function (item) {
+        var option = make('option', null, (item.topic ? item.topic + ' · ' : '') +
+          meetingTitle(item.meeting) + (item.open ? ' (ouverte)' : '') + ' — ' +
+          item.questions.length + ' q.');
         ui.importMeeting.appendChild(option);
       });
       if (!ui.importMeeting.options.length) {
@@ -1924,7 +1937,9 @@
       var picked = importState.picked[type.value] = [];
 
       var block = make('fieldset', 'import-group');
-      var legend = make('legend', 'group-title', type.label);
+      var legend = make('legend', 'group-title');
+      legend.appendChild(make('span', 'type-dot ' + type.dot));
+      legend.appendChild(make('span', null, type.label));
       var count = make('span', 'group-count');
       legend.appendChild(count);
       block.appendChild(legend);
