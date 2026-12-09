@@ -9,7 +9,9 @@ Instagram no longer means opening Affinity.
 Everything runs client side. There is no build step, no bundler and no
 dependency that is not committed to this repo: `index.html`, `app.js`,
 `styles.css`, the fonts and the templates are served exactly as they are.
-Nothing you type or upload leaves the browser.
+Nothing you type or upload leaves the browser. The one request the editor makes
+beyond its own files is a read of the meeting questions, and only when the
+organiser asks for it (see [Meeting questions](#meeting-questions)).
 
 The interface is in French, because the club is. Everything a person reads on
 the page — labels, hints, warnings, buttons, the placeholders each field opens
@@ -42,9 +44,10 @@ The post and the story always carry the same words, so they are one entry:
 filling them in twice was only ever a way to get them out of step. A `pair` in
 the manifest opens several templates in one editor, where every field drives the
 slot of the same name in each of them, each preview updates as you type, and
-either one can be exported on its own or both at once. The photo is cropped once
-per template, so the same picture is framed for a square and for a
-nine-by-sixteen without being uploaded twice.
+either one can be exported on its own or both at once. The photo is uploaded
+once and framed per template: a **Post · 1:1 / Story · 9:16** switch above the
+sliders says which one X, Y and zoom are setting, because the part of a picture
+worth showing in a square is rarely the part that works in a nine-by-sixteen.
 
 The presentation templates share a fixed background, which is not offered for
 replacement. Groups, their order and the order of the templates inside them all
@@ -55,6 +58,9 @@ come from `templates/manifest.json`; a template that names no group lands in an
 
 Any static file server will do, and so will GitHub Pages — this repo deploys
 itself there from `.github/workflows/pages.yml` on every push to `main`.
+The deploy replaces the `?v=dev` on every script and stylesheet link with the
+commit, so a browser cannot keep running an old `app.js` against a new
+manifest.
 
 Locally:
 
@@ -87,7 +93,8 @@ Every variable has a default in `compose.yml`, so the service starts without a
 
 ## What it has to work around
 
-Affinity's SVG export is not built for substitution, and four things bite:
+Affinity's SVG export is not built for substitution, and a number of things
+bite:
 
 **Templates have no line wrapping.** Every visual line is its own `<text>` with
 an absolute `x` and `y`; a longer sentence would simply run out of the box it
@@ -197,7 +204,7 @@ pixel. `tools/fidelity-test.py` is what proves it.
 
 ## Re-exporting a template from Affinity
 
-Three of the four problems above are export settings, not design problems. When
+The worst of the problems above are export settings, not design problems. When
 the artwork changes, export it like this and none of them happen:
 
 - **Rasterise: Nothing.** The default, "Unsupported properties", is what
@@ -250,6 +257,16 @@ parts. Either is enough:
    it, so a one-line message in a banner drawn for two does not sit high in the
    space. Both work as `slot:message|centre=540|vcentre` in a layer name too.
 
+   For text inside a box, `middle` is the better tool: the y of the box's
+   middle on the artboard. The block is centred on it by the top of its
+   capitals and its last baseline, which is what the eye reads as the text, so
+   one line or three sit in the middle alike — and it does not depend on how
+   well the designer centred the sample text. `left` does for a left-aligned
+   block what `centre` does for a centred one, pinning where its lines start.
+   The question boxes on the presentation slides use both: Affinity had them
+   starting anywhere between 216 and 225 px and centred only for the sample
+   question's own number of lines.
+
 Either way, add the file to the `templates` array in the manifest so it turns up
 in the picker. A template with neither slot names nor a mapping is shown as
 unsupported, with the reason, rather than failing quietly.
@@ -283,20 +300,20 @@ you actually see:
 
 | Slider | Range | What it does |
 | --- | --- | --- |
-| X | −100…100 % | slides the crop left or right |
+| X | −100…100 % | slides the photo left or right within its overhang |
 | Y | −100…100 % | the same vertically, which portraits usually need |
 | Zoom | −100…150 % | 0 is the plain fill; up pushes in past it, down pulls back to the whole photo |
 | Blur | 0…40 px | softens the photo behind the panel so the text on top stays readable |
 
+X, Y and zoom are kept per template; blur is shared by the whole pair.
+
 A crop that fills its slot has slack in one direction only: whichever side the
 photograph is long on hangs over the slot, and the other one meets it exactly.
-The slider for that second axis would then have nothing to slide — and which of
-the two it is depends on the upload and on the slot, so the same photograph has
-room sideways in the square post and none in the tall story. So a slider that is
-pushed into an axis with no slack is allowed to scale the crop past the fill, by
-up to a quarter of the slot and only as far as it is actually pushed. Both
-sliders centred means no extra scale at all, and the plain centred crop the
-template has always had.
+X and Y only ever move the photo within that overhang, and only zoom changes
+its size. An axis with no overhang has nothing to slide, so its slider is
+switched off and reads *zoomez pour déplacer* until the zoom gives it some.
+(They used to scale the crop up to make room instead, which made the photograph
+grow and shrink under a slider that says it moves it.)
 
 Zoom below 0 goes the other way and pulls the photo back off the edges of its
 slot, down to the whole photograph in view at −100. It stops there because past
@@ -306,6 +323,10 @@ is never less than half the fill either. What is left around a pulled-back photo
 is filled with white — the crop is encoded as a JPEG, which has no transparency,
 so the alternative would be black — and the photo sits centred in it, since only
 an overhang is something the X and Y sliders can slide.
+
+A photo is kept between visits in the browser's IndexedDB, at the size it is
+cropped from, so an export made after a reload is as sharp as one made right
+after the upload. The texts and the framing stay in `localStorage`.
 
 Blur is drawn into the bitmap rather than layered over it, and the crop is
 rendered with a margin of three times the radius that is thrown away afterwards,
@@ -319,8 +340,18 @@ downscale-and-upscale that looks the same behind a panel.
 send questions for the next meeting and see what others have already sent. It
 is the one part of the project that talks to a server: `questions.js` reads and
 writes a Google Sheet through the Apps Script web app in
-[apps-script/Code.gs](apps-script/Code.gs). The visuals editor shares nothing
-with it but `styles.css`, and still sends nothing anywhere.
+[apps-script/Code.gs](apps-script/Code.gs). The web app's URL is in
+[config.js](config.js), which both pages load.
+
+The editor only reads from it. On every slide the manifest's `questionImport`
+names, an **Importer les questions de la séance…** button lists a meeting's
+questions by type, with as many ticked as the slides have room for: speed dating
+fills *Speed dating 1* and *2*, *Thème* fills *Discussion 1* and *2*, a debate
+proposal becomes the *Grand débat* question between guillemets, and the cover
+takes the meeting's topic and date. A type with something ticked takes over all
+its slots — the rest are emptied, rather than keeping last week's questions — and
+a type with nothing ticked is left alone. Each slide is still worth a look with
+**Suivant** before exporting, because a long question shrinks to fit.
 
 The spreadsheet has two sheets. `Otazky` has a header row and the columns
 timestamp, setkání, jméno, typ, otázka. `Config` holds the current meeting, as a
@@ -330,7 +361,7 @@ key in column A and its value in column B:
 | --- | --- | --- |
 | `setkani` | `2026-11-20` | meeting id; a `YYYY-MM-DD` date is shown written out |
 | `tema` | `Le cinéma français` | topic shown above the form |
-| `uzaverka` | `2026-11-19 20:00` | deadline; a date with no time means the end of that day; empty means none |
+| `uzaverka` | `2026-11-19 20:00` | deadline; a date with no time means the end of that day, a time written out — `00:00` included — is taken as written; empty means none |
 | `stav` | `otevřeno` | `otevřeno`, `ano`, `open` or `ouvert` opens the form; anything else closes it |
 
 A new meeting is a change to `Config` and nothing else, and it needs no visit to
@@ -352,8 +383,10 @@ A few things the code does that are easy to undo by accident:
   question starting with `=` as a formula and turns `1/2` into a date.
 - **Date cells are normalised on read.** Sheets converts a typed `2026-11-20`
   into a date, which would stop `Config` and `Otazky` matching.
-- **The name lives outside the `fracify.v1.` storage prefix,** because `app.js`
-  clears that prefix when storage runs out.
+- **The name lives outside the `fracify.v1.` storage prefix,** which belongs to
+  the editor's drafts.
+- **Every write holds the script lock.** A delete checks a row and then removes
+  it by number; a question appended in between would shift the rows under it.
 
 The sheet's contents, names included, are readable by anyone with the web app
 URL. Export is the **Copier en texte** button, which puts one meeting's questions

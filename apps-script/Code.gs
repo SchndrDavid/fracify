@@ -66,15 +66,30 @@ function doPost(e) {
     if (!config.open) return failure('closed');
     if (String(body.meeting) !== config.meeting) return failure('meeting_changed');
 
-    questionsSheet().appendRow([
-      new Date(),
-      asText(config.meeting),
-      asText(name),
-      asText(type),
-      asText(text)
-    ]);
+    withLock(function () {
+      questionsSheet().appendRow([
+        new Date(),
+        asText(config.meeting),
+        asText(name),
+        asText(type),
+        asText(text)
+      ]);
+    });
     return buildPayload();
   });
+}
+
+/* Writes queue behind one another. appendRow on its own is safe, but a delete
+   checks a row and then removes it by number, and a question appended or
+   deleted in between would make it remove the wrong one. */
+function withLock(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function respond(handler) {
@@ -105,8 +120,8 @@ function handleAdmin(body) {
     Utilities.sleep(1000); // slows down guessing; the endpoint is public
     return failure('wrong_password');
   }
-  if (body.action === 'config') return saveConfig(body, zone);
-  if (body.action === 'delete') return deleteQuestion(body, zone);
+  if (body.action === 'config') return withLock(function () { return saveConfig(body, zone); });
+  if (body.action === 'delete') return withLock(function () { return deleteQuestion(body, zone); });
   return buildPayload();
 }
 
@@ -235,10 +250,14 @@ function readQuestions() {
 }
 
 /* Accepts a real date cell or text in 2026-11-20 18:00 or 20. 11. 2026 18:00
-   form. A deadline without a time means the end of that day: a date cell reads
-   as midnight, which would otherwise shut the form as the day begins. */
+   form. A deadline without a time means the end of that day. A date cell has
+   no way to say "no time" - it reads as midnight - so a date cell at midnight
+   means the end of the day too. A time that is written out, 00:00 included,
+   is taken as written: the organiser panel always sends one, and a deadline
+   set to midnight must not move a whole day later. */
 function parseDeadline(value, zone) {
-  var text = value instanceof Date
+  var isCell = value instanceof Date;
+  var text = isCell
     ? Utilities.formatDate(value, zone, 'yyyy-MM-dd HH:mm')
     : String(value).trim();
 
@@ -252,11 +271,12 @@ function parseDeadline(value, zone) {
   var hours = +(parts.hh || 0);
   var minutes = +(parts.mm || 0);
   if (hours > 23 || minutes > 59) return null;
-  if (hours === 0 && minutes === 0) {
+  var endOfDay = parts.hh === undefined || (isCell && hours === 0 && minutes === 0);
+  if (endOfDay) {
     hours = 23;
     minutes = 59;
   }
-  var stamp = parts.y + '-' + parts.m + '-' + parts.d + ' ' + hours + ':' + minutes + ':59';
+  var stamp = parts.y + '-' + parts.m + '-' + parts.d + ' ' + hours + ':' + minutes + (endOfDay ? ':59' : ':00');
   return Utilities.parseDate(stamp, zone, 'yyyy-M-d H:m:ss');
 }
 

@@ -23,9 +23,7 @@
   var MIN_FONT_RATIO = 0.6;   // never go below 60 % of the template's size
   var DEFAULT_LINE_RATIO = 1.15;
   var SOURCE_MAX_SIDE = 2200; // uploads are downscaled to this before cropping
-  var PERSIST_MAX_SIDE = 1400;
   var JPEG_QUALITY = 0.92;
-  var PAN_ROOM = 0.25;        // how far past the fit an offset may scale to make room
 
   /* ---------------------------------------------------------------- helpers */
 
@@ -177,6 +175,8 @@
       else if (key === 'label') spec.label = value;
       else if (key === 'centre') spec.centre = parseFloat(value);
       else if (key === 'vcentre') spec.vcentre = value !== 'false';
+      else if (key === 'left') spec.left = parseFloat(value);
+      else if (key === 'middle') spec.middle = parseFloat(value);
     }
     return spec;
   }
@@ -266,6 +266,8 @@
       y: len(first.getAttribute('y')),
       // Where the block belongs, when the template cannot be trusted to say.
       centreOn: typeof def.centre === 'number' ? def.centre : null,
+      leftOn: typeof def.left === 'number' ? def.left : null,
+      middleOn: typeof def.middle === 'number' ? def.middle : null,
       vcentre: !!def.vcentre,
       align: def.align || 'auto',
       maxLines: def.maxLines || sorted.length,
@@ -295,7 +297,6 @@
       blur: 0,
       frame: 0,
       source: null,
-      persistUrl: null,
       fileName: ''
     };
   }
@@ -431,7 +432,7 @@
    * whatever width the column happens to be, and getCTM() would fold that
    * scale in - correct on a page showing the template at 1080 px, and wrong
    * everywhere else. Screen space cancels, so what is left is the viewBox. */
-  function toLocalX(node, x) {
+  function toLocal(node, x, y) {
     var owner = node.ownerSVGElement;
     if (!owner || !owner.createSVGPoint || !node.getScreenCTM) return null;
     var here = node.getScreenCTM();
@@ -439,8 +440,41 @@
     if (!here || !root) return null;
     var point = owner.createSVGPoint();
     point.x = x;
-    point.y = 0;
-    return point.matrixTransform(here.inverse().multiply(root)).x;
+    point.y = y;
+    return point.matrixTransform(here.inverse().multiply(root));
+  }
+
+  function toLocalX(node, x) {
+    var point = toLocal(node, x, 0);
+    return point ? point.x : null;
+  }
+
+  function toLocalY(node, y) {
+    var point = toLocal(node, 0, y);
+    return point ? point.y : null;
+  }
+
+  /* How tall a capital stands, as a share of the font size, for the face a
+   * style names. Asked of a canvas with the same font loaded, because it
+   * differs between faces - Liberation Sans is not Metropolis - and the
+   * visual middle of a block is set by the capitals, not the baselines. */
+  var capRatios = {};
+
+  function capRatio(style) {
+    var family = styleValue(style, 'font-family') || 'sans-serif';
+    var weight = styleValue(style, 'font-weight') || '400';
+    var key = weight + ' ' + family;
+    if (capRatios[key] == null) {
+      var ratio = 0.7;
+      try {
+        var ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = weight + ' 100px ' + family;
+        var measured = ctx.measureText('H').actualBoundingBoxAscent;
+        if (measured > 30 && measured < 100) ratio = measured / 100;
+      } catch (err) { /* keep the estimate */ }
+      capRatios[key] = ratio;
+    }
+    return capRatios[key];
   }
 
   /* Fills in whatever the manifest left out: how wide the block may be, and
@@ -484,6 +518,22 @@
     if (slot.centreOn != null) {
       var pinned = toLocalX(slot.holder, slot.centreOn);
       if (pinned != null) slot.centre = pinned;
+    }
+
+    /* The same for a left-aligned block: Affinity placed each question a few
+     * pixels further in or out than the one above it, and on every slide a
+     * little differently. */
+    if (slot.leftOn != null) {
+      var left = toLocalX(slot.holder, slot.leftOn);
+      if (left != null) slot.x = left;
+    }
+
+    /* And the box a block sits in: `middle` is the y of its middle on the
+     * artboard, and the block is centred on it by its capitals and its last
+     * baseline, which is what the eye reads as the text. */
+    slot.middleY = null;
+    if (slot.middleOn != null) {
+      slot.middleY = toLocalY(slot.holder, slot.middleOn);
     }
   }
 
@@ -578,7 +628,10 @@
      * for it, the block keeps the middle the design gave it instead, and grows
      * or shrinks around that. */
     var top = slot.y;
-    if (slot.vcentre) {
+    if (slot.middleY != null) {
+      var cap = capRatio(style) * result.size;
+      top = slot.middleY - ((result.lines.length - 1) * result.lineGap - cap) / 2;
+    } else if (slot.vcentre) {
       top += (slot.originals.length - 1) * slot.lineGap / 2 -
         (result.lines.length - 1) * result.lineGap / 2;
     }
@@ -651,13 +704,40 @@
     ctx.drawImage(small, x, y, width, height);
   }
 
-  /* Centre-crop and fill, never letterbox: the aspect ratio of an upload
-   * practically never matches the slot, and empty margins always look wrong.
-   * Zoom pushes in past that fit and the two offsets slide the visible window
-   * around inside the slack, so the part of the photo worth showing can be put
-   * where the design leaves room for it. Zoom also pulls back the other way,
-   * down to the whole photograph on a white ground, for the upload that only
-   * makes sense entire.
+  /* How a photograph sits in a slot at a given zoom. Zoom 0 is the cover fit:
+   * the photo fills the slot, its long side hanging over. Up pushes in past
+   * that; down pulls back towards the whole photograph on a white ground,
+   * stopping where all of it is in view - past that there is nothing further
+   * to reveal, only margin - or at half the fill, whichever is further, so a
+   * photo already shaped like its slot still has somewhere to go.
+   *
+   * The overhang is the slack, and the slack is all X and Y ever move. They
+   * used to scale the crop as well, to open room on an axis that had none,
+   * which made the photograph grow and shrink under a slider that says it
+   * moves it. Now an axis without slack simply has nothing to slide until the
+   * zoom gives it some, and the form says so. */
+  function frameGeometry(source, width, height, zoom) {
+    var cover = Math.max(width / source.width, height / source.height);
+    var scale;
+    if (zoom >= 0) {
+      scale = cover * (1 + zoom / 100);
+    } else {
+      var contain = Math.min(width / source.width, height / source.height);
+      var pulled = Math.min(contain, cover / 2);
+      scale = cover + (cover - pulled) * (zoom / 100);
+    }
+    var drawWidth = source.width * scale;
+    var drawHeight = source.height * scale;
+    return {
+      drawWidth: drawWidth,
+      drawHeight: drawHeight,
+      slackX: Math.max(0, drawWidth - width),
+      slackY: Math.max(0, drawHeight - height)
+    };
+  }
+
+  /* Centre-crop and fill, never letterbox, then whatever the framing asks.
+   * `framing` carries the source, the blur, both offsets and the zoom.
    *
    * Blur is drawn into the bitmap rather than layered over it, because these
    * photos sit behind a panel of text and softening them is what makes the
@@ -670,38 +750,7 @@
     var pad = Math.ceil(blur * 3);
     var width = targetWidth + pad * 2;
     var height = targetHeight + pad * 2;
-
-    /* A cover fit leaves slack in one direction only: whichever side the
-     * photograph is long on hangs over the slot, and the other one meets it
-     * exactly. The slider for that second axis then has nothing to slide, and
-     * which of the two it is depends on the upload and on the slot - the same
-     * photograph has room sideways in the square post and none in the tall
-     * story. So the crop may scale past the fit, by up to PAN_ROOM of the
-     * slot and only as far as the slider is actually pushed, to open the room
-     * it asks for. Both sliders centred means no extra scale at all, and the
-     * plain centred cover crop the template has always had. */
-    var cover = Math.max(width / source.width, height / source.height);
-    var zoom = framing.zoom || 0;
-    var scale;
-    if (zoom >= 0) {
-      var roomX = width * (1 + PAN_ROOM * Math.abs(framing.offsetX) / 100) / source.width;
-      var roomY = height * (1 + PAN_ROOM * Math.abs(framing.offsetY) / 100) / source.height;
-      scale = Math.max(cover * (1 + zoom / 100), roomX, roomY);
-    } else {
-      /* Pulling back stops where the whole photograph is in the slot, because
-       * past that point there is nothing further to reveal - only more margin.
-       * A photograph shaped like its slot would have nothing to give at all,
-       * so the far end of the slider is never less than half the fill either,
-       * and the two offsets ask for no extra scale down here: there is already
-       * room to spare. */
-      var contain = Math.min(width / source.width, height / source.height);
-      var pulled = Math.min(contain, cover / 2);
-      scale = cover + (cover - pulled) * (zoom / 100);
-    }
-    var drawWidth = source.width * scale;
-    var drawHeight = source.height * scale;
-    var slackX = Math.max(0, drawWidth - width);
-    var slackY = Math.max(0, drawHeight - height);
+    var frame = frameGeometry(source, width, height, framing.zoom || 0);
 
     var canvas = document.createElement('canvas');
     canvas.width = width;
@@ -715,12 +764,11 @@
     ctx.fillRect(0, 0, width, height);
     /* Centred on both axes - which is the familiar -slack / 2 wherever the
      * photo hangs over the slot, and half the leftover margin where it no
-     * longer reaches. Only the overhang can be slid, so a pulled-back photo
-     * simply sits in the middle. */
+     * longer reaches - then slid within the overhang. */
     drawBlurred(ctx, source,
-      (width - drawWidth) / 2 + (framing.offsetX / 100) * (slackX / 2),
-      (height - drawHeight) / 2 + (framing.offsetY / 100) * (slackY / 2),
-      drawWidth, drawHeight, blur);
+      (width - frame.drawWidth) / 2 + ((framing.offsetX || 0) / 100) * (frame.slackX / 2),
+      (height - frame.drawHeight) / 2 + ((framing.offsetY || 0) / 100) * (frame.slackY / 2),
+      frame.drawWidth, frame.drawHeight, blur);
 
     if (pad) {
       var trimmed = document.createElement('canvas');
@@ -736,12 +784,22 @@
   /* One photo field can stand for several templates at once - the post and the
    * story take the same photograph in two different shapes - so the crop is
    * redone for every slot the field feeds. */
-  function applyPhoto(field) {
+  /* The photograph and its blur belong to the field; where it sits belongs
+   * to each slot, because a square and a nine-by-sixteen want a different
+   * part of the same picture. A lone slot is its own field. */
+  function applyPhoto(field, only) {
     if (!field.source) return;
-    var members = field.members || [field];
+    var members = only ? [only] : (field.members || [field]);
     members.forEach(function (slot) {
       if (!slot.liveImage) return;
-      slot.liveImage.setAttributeNS(XLINK_NS, 'xlink:href', cropPhoto(field, slot.width, slot.height));
+      var framing = {
+        source: field.source,
+        blur: field.blur,
+        offsetX: slot.offsetX,
+        offsetY: slot.offsetY,
+        zoom: slot.zoom
+      };
+      slot.liveImage.setAttributeNS(XLINK_NS, 'xlink:href', cropPhoto(framing, slot.width, slot.height));
       slot.liveImage.removeAttribute('href');
       slot.liveImage.setAttribute('preserveAspectRatio', 'xMidYMid slice');
     });
@@ -749,19 +807,27 @@
 
   /* Dragging a slider fires far faster than a 1080 x 1920 crop can be redrawn
    * and re-encoded, so the work is collapsed to one pass per frame. */
-  function schedulePhoto(field) {
-    if (field.frame) return;
+  function schedulePhoto(field, only) {
+    if (field.frame) {
+      // A pending pass for one slot that now has to cover all of them widens.
+      if (field.frameOnly && field.frameOnly !== only) field.frameOnly = null;
+      return;
+    }
+    field.frameOnly = only || null;
     field.frame = requestAnimationFrame(function () {
       field.frame = 0;
-      applyPhoto(field);
+      applyPhoto(field, field.frameOnly);
     });
   }
 
-  function adoptImage(field, image) {
+  /* `stored` says the photo came back from storage and needs no writing. A
+   * new upload is marked unsaved, and the next save puts it in IndexedDB at
+   * the size it is cropped from - not a smaller copy, which would come back
+   * after a reload and quietly soften every export made from it. */
+  function adoptImage(field, image, stored) {
     var fitted = scaleToFit(image.naturalWidth || image.width, image.naturalHeight || image.height, SOURCE_MAX_SIDE);
     field.source = drawTo(image, fitted.width, fitted.height);
-    var persist = scaleToFit(field.source.width, field.source.height, PERSIST_MAX_SIDE);
-    field.persistUrl = drawTo(field.source, persist.width, persist.height).toDataURL('image/jpeg', 0.75);
+    field.photoSaved = !!stored;
   }
 
   /* --------------------------------------------------------------- export */
@@ -827,42 +893,129 @@
 
   function storageKey(id) { return STORAGE_PREFIX + id; }
 
+  /* Texts and framing go to localStorage, which is small and synchronous.
+   * Photos go to IndexedDB, which takes a Blob at full size and has room for
+   * them: localStorage holds about five megabytes, which once had to be
+   * shared out by downscaling every photo and, when that was not enough,
+   * dropping other templates' drafts to make room. */
+  var PHOTO_DB = 'fracify';
+  var PHOTO_STORE = 'photos';
+  var photoDB = null;
+
+  function openPhotoDB() {
+    if (!photoDB) {
+      photoDB = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) return reject(new Error('no IndexedDB'));
+        var request = indexedDB.open(PHOTO_DB, 1);
+        request.onupgradeneeded = function () { request.result.createObjectStore(PHOTO_STORE); };
+        request.onsuccess = function () { resolve(request.result); };
+        request.onerror = function () { reject(request.error); };
+      });
+      photoDB.catch(function (err) { console.warn('[fracify] photos will not be kept:', err); });
+    }
+    return photoDB;
+  }
+
+  function photoRequest(mode, act) {
+    return openPhotoDB().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(PHOTO_STORE, mode);
+        var request = act(tx.objectStore(PHOTO_STORE));
+        tx.oncomplete = function () { resolve(request && request.result); };
+        tx.onerror = tx.onabort = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  function photoKey(entryId, fieldId) { return entryId + '/' + fieldId; }
+
+  function putPhoto(key, blob) {
+    return photoRequest('readwrite', function (store) { return store.put(blob, key); });
+  }
+
+  function getPhoto(key) {
+    return photoRequest('readonly', function (store) { return store.get(key); });
+  }
+
+  function deletePhoto(key) {
+    return photoRequest('readwrite', function (store) { return store.delete(key); }).catch(function () {});
+  }
+
+  function canvasBlob(canvas) {
+    return new Promise(function (resolve, reject) {
+      canvas.toBlob(function (blob) {
+        blob ? resolve(blob) : reject(new Error('canvas.toBlob() returned nothing'));
+      }, 'image/jpeg', JPEG_QUALITY);
+    });
+  }
+
+  function savePhotos(workspace) {
+    workspace.slots.forEach(function (field) {
+      if (field.kind !== 'image' || !field.source || field.photoSaved) return;
+      field.photoSaved = true;
+      var key = photoKey(workspace.entry.id, field.id);
+      canvasBlob(field.source).then(function (blob) {
+        return putPhoto(key, blob);
+      }).catch(function (err) {
+        field.photoSaved = false;
+        console.warn('[fracify] could not keep the photo:', err);
+      });
+    });
+  }
+
   function saveState(workspace) {
     var data = { values: {}, photos: {} };
     workspace.slots.forEach(function (field) {
       if (field.kind === 'text') {
         data.values[field.id] = workspace.values[field.id];
-      } else if (field.persistUrl) {
+      } else if (field.source) {
+        var frames = {};
+        field.members.forEach(function (slot) {
+          frames[slot.templateId] = { x: slot.offsetX, y: slot.offsetY, z: slot.zoom };
+        });
         data.photos[field.id] = {
-          src: field.persistUrl,
-          x: field.offsetX,
-          y: field.offsetY,
-          z: field.zoom,
+          stored: true,
+          frames: frames,
           blur: field.blur,
           name: field.fileName
         };
       }
     });
+    savePhotos(workspace);
     var key = storageKey(workspace.entry.id);
     try {
       localStorage.setItem(key, JSON.stringify(data));
       return true;
     } catch (err) {
-      // Photos are what blows the quota. Drop the other templates' photos
-      // first, and this one's own photos only if that was not enough.
-      for (var i = localStorage.length - 1; i >= 0; i--) {
-        var other = localStorage.key(i);
-        if (other && other.indexOf(STORAGE_PREFIX) === 0 && other !== key) localStorage.removeItem(other);
-      }
+      // What is left of the quota is photos saved by an older version as data
+      // URLs. Those go - and only those: every draft keeps its texts.
+      dropLegacyPhotos();
       try {
         localStorage.setItem(key, JSON.stringify(data));
         return true;
       } catch (err2) {
-        data.photos = {};
-        try { localStorage.setItem(key, JSON.stringify(data)); } catch (err3) { /* give up quietly */ }
         return false;
       }
     }
+  }
+
+  function dropLegacyPhotos() {
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var other = localStorage.key(i);
+        if (!other || other.indexOf(STORAGE_PREFIX) !== 0) continue;
+        var data = JSON.parse(localStorage.getItem(other) || 'null');
+        if (!data || !data.photos) continue;
+        var changed = false;
+        Object.keys(data.photos).forEach(function (id) {
+          if (data.photos[id] && data.photos[id].src) {
+            delete data.photos[id];
+            changed = true;
+          }
+        });
+        if (changed) localStorage.setItem(other, JSON.stringify(data));
+      }
+    } catch (err) { /* nothing more to free */ }
   }
 
   function readState(id) {
@@ -874,8 +1027,34 @@
     }
   }
 
-  function forgetState(id) {
-    try { localStorage.removeItem(storageKey(id)); } catch (err) { /* ignore */ }
+  function forgetState(workspace) {
+    try { localStorage.removeItem(storageKey(workspace.entry.id)); } catch (err) { /* ignore */ }
+    workspace.slots.forEach(function (field) {
+      if (field.kind === 'image') deletePhoto(photoKey(workspace.entry.id, field.id));
+    });
+  }
+
+  /* Where a saved photo comes back from: IndexedDB, or - for a draft saved
+   * before photos moved there - the data URL it was kept as. */
+  function loadSavedPhoto(entryId, field, saved) {
+    if (saved.src) {
+      return loadImageElement(saved.src).then(function (img) {
+        adoptImage(field, img, false); // moves it to IndexedDB on the next save
+        return true;
+      });
+    }
+    return getPhoto(photoKey(entryId, field.id)).then(function (blob) {
+      if (!blob) return false;
+      var url = URL.createObjectURL(blob);
+      return loadImageElement(url).then(function (img) {
+        URL.revokeObjectURL(url);
+        adoptImage(field, img, true);
+        return true;
+      }, function (err) {
+        URL.revokeObjectURL(url);
+        throw err;
+      });
+    });
   }
 
   /* ------------------------------------------------------------------- UI */
@@ -895,7 +1074,14 @@
     next: $('#btn-next'),
     reset: $('#btn-reset'),
     png: $('#btn-png'),
-    svg: $('#btn-svg')
+    svg: $('#btn-svg'),
+    importBtn: $('#btn-import'),
+    importDialog: $('#import-dialog'),
+    importMeeting: $('#import-meeting'),
+    importBody: $('#import-body'),
+    importStatus: $('#import-status'),
+    importCancel: $('#import-cancel'),
+    importApply: $('#import-apply')
   };
 
   var state = { manifest: null, workspace: null, saveTimer: 0 };
@@ -1030,6 +1216,8 @@
     var byId = {};
     templates.forEach(function (template) {
       template.slots.forEach(function (slot) {
+        slot.templateId = template.entry.id;
+        slot.templateName = template.entry.name;
         var field = byId[slot.id];
         if (!field) {
           field = byId[slot.id] = {
@@ -1042,8 +1230,8 @@
             fontSize: slot.fontSize,
             original: slot.original,
             placeholder: slot.placeholder,
-            offsetX: 0, offsetY: 0, zoom: 0, blur: 0, frame: 0,
-            source: null, persistUrl: null, fileName: ''
+            blur: 0, frame: 0, active: 0,
+            source: null, photoSaved: false, fileName: ''
           };
           order.push(field);
         }
@@ -1054,8 +1242,16 @@
     return { entry: entry, templates: templates, slots: order, values: {} };
   }
 
+  /* Only the last template asked for gets opened: a double click, or a
+   * Suivant pressed twice, starts two loads, and whichever finished last used
+   * to win. */
+  var openToken = 0;
+
   function openWorkspace(entry, card) {
+    var token = ++openToken;
     ui.pickerStatus.textContent = 'Chargement de ' + entry.name + '…';
+    // A warning belongs to the template it was raised for.
+    ui.notice.classList.add('is-hidden');
     var members;
     try {
       members = membersOf(entry);
@@ -1066,6 +1262,7 @@
     }
 
     Promise.all(members.map(loadTemplate)).then(function (templates) {
+      if (token !== openToken) return;
       var problems = [];
       templates.forEach(function (template) {
         if (!template.slots.length) {
@@ -1091,6 +1288,7 @@
       ui.pickerStatus.textContent = '';
       if (location.hash.slice(1) !== entry.id) location.hash = entry.id;
     }).catch(function (err) {
+      if (token !== openToken) return;
       ui.pickerStatus.textContent = '';
       markUnsupported(entry, 'Chargement impossible : ' + err.message);
       console.error(err);
@@ -1112,12 +1310,18 @@
       } else {
         var photo = saved.photos && saved.photos[field.id];
         field.pendingPhoto = photo || null;
-        field.offsetX = photo ? (photo.x || 0) : 0;
-        field.offsetY = photo ? (photo.y || 0) : 0;
-        /* Zoom used to be a percentage of the fill that started at 100 and
-         * only ever grew; it is now signed, and centred on the fill at 0. A
-         * state saved under the old name is carried over rather than dropped. */
-        field.zoom = photo ? (photo.z || (photo.zoom ? photo.zoom - 100 : 0)) : 0;
+        /* Framing is kept per template. A state saved before that has one
+         * framing for all of them, which is where each starts. Zoom used to be
+         * a percentage of the fill that started at 100 and only ever grew; it
+         * is now signed and centred on the fill at 0, so an old value is
+         * carried over rather than dropped. */
+        field.members.forEach(function (slot) {
+          var frame = photo && photo.frames && photo.frames[slot.templateId] || photo;
+          slot.offsetX = frame ? (frame.x || 0) : 0;
+          slot.offsetY = frame ? (frame.y || 0) : 0;
+          slot.zoom = frame ? (frame.z || (frame.zoom ? frame.zoom - 100 : 0)) : 0;
+        });
+        field.active = 0;
         field.blur = photo ? (photo.blur || 0) : 0;
         field.fileName = photo ? (photo.name || 'photo enregistrée') : '';
       }
@@ -1144,6 +1348,7 @@
         openWorkspace(following, null);
       };
     }
+    if (ui.importBtn) ui.importBtn.classList.toggle('is-hidden', !importTargets()[workspace.entry.id]);
     ui.png.textContent = many ? 'Exporter les deux PNG' : 'Exporter en PNG';
     ui.svg.textContent = many ? 'Télécharger les deux SVG' : 'Télécharger le SVG';
 
@@ -1154,11 +1359,17 @@
       if (field.kind === 'text') {
         applyText(workspace, field);
       } else if (field.pendingPhoto) {
-        loadImageElement(field.pendingPhoto.src).then(function (img) {
-          adoptImage(field, img);
-          field.persistUrl = field.pendingPhoto.src;
+        loadSavedPhoto(workspace.entry.id, field, field.pendingPhoto).then(function (found) {
+          // The editor may have moved on while the photo was being read.
+          if (state.workspace !== workspace) return;
+          if (!found) {
+            field.fileName = '';
+            if (field.ui) field.ui.name.textContent = 'La photo enregistrée n’a pas été retrouvée.';
+            return;
+          }
           applyPhoto(field);
           updatePhotoUI(field);
+          if (!field.photoSaved) scheduleSave();
         }).catch(function () { /* a stale photo just does not come back */ });
       }
     });
@@ -1235,8 +1446,8 @@
     state.saveTimer = setTimeout(function () {
       if (!state.workspace) return;
       if (!saveState(state.workspace)) {
-        notice('Le stockage local du navigateur est plein : les photos ne sont plus mémorisées — ' +
-          'les textes le sont toujours.');
+        notice('Le stockage local du navigateur est plein : vos dernières modifications ne seront ' +
+          'pas retrouvées après un rechargement. Exportez le visuel avant de fermer la page.');
       }
     }, 400);
   }
@@ -1335,7 +1546,28 @@
     box.appendChild(row);
     box.appendChild(input);
 
-    field.ui = { preview: preview, name: name, sliders: {} };
+    field.ui = { preview: preview, name: name, sliders: {}, tabs: [] };
+
+    /* Where a photo sits is set per template: one framing cannot suit a
+     * square and a nine-by-sixteen at once. With more than one, a switch says
+     * which one the X, Y and zoom sliders are framing; the blur is shared. */
+    if (field.members.length > 1) {
+      var tabs = make('div', 'photo-tabs');
+      tabs.setAttribute('role', 'group');
+      tabs.setAttribute('aria-label', 'Cadrage pour');
+      field.members.forEach(function (slot, index) {
+        var tab = make('button', 'photo-tab', shortName(slot) + ' · ' + ratioLabel(slot.width, slot.height));
+        tab.type = 'button';
+        tab.onclick = function () {
+          field.active = index;
+          updateSliders(field);
+        };
+        field.ui.tabs.push(tab);
+        tabs.appendChild(tab);
+      });
+      box.appendChild(tabs);
+    }
+
     PHOTO_CONTROLS.forEach(function (control) {
       box.appendChild(buildSlider(field, control));
     });
@@ -1345,22 +1577,39 @@
     updatePhotoUI(field);
   }
 
+  // "Story Instagram" -> "Story", "Annonce · post" -> "Post": the tab only has
+  // to tell the members of one pair apart.
+  function shortName(slot) {
+    var name = slot.templateName || slot.templateId || '';
+    var tail = name.split('·').pop().trim();
+    var word = tail.split(/\s+/)[0] || tail;
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  }
+
   function shift(value, positive, negative) {
     return value === 0 ? 'centré' : (value > 0 ? positive : negative) + ' ' + Math.abs(value) + '%';
   }
 
   var PHOTO_CONTROLS = [
-    { key: 'offsetX', label: 'X', min: -100, max: 100,
+    { key: 'offsetX', label: 'X', min: -100, max: 100, perSlot: true, axis: 'slackX',
       format: function (v) { return shift(v, 'droite', 'gauche'); } },
-    { key: 'offsetY', label: 'Y', min: -100, max: 100,
+    { key: 'offsetY', label: 'Y', min: -100, max: 100, perSlot: true, axis: 'slackY',
       format: function (v) { return shift(v, 'bas', 'haut'); } },
-    { key: 'zoom', label: 'Zoom', min: -100, max: 150,
+    { key: 'zoom', label: 'Zoom', min: -100, max: 150, perSlot: true,
       format: function (v) {
         return v === 0 ? 'plein cadre' : (v > 0 ? '+' : '−') + Math.abs(v) + ' %';
       } },
     { key: 'blur', label: 'Flou', min: 0, max: 40,
       format: function (v) { return v ? v + ' px' : 'aucun'; } }
   ];
+
+  function activeSlot(field) {
+    return (field.members && field.members[field.active || 0]) || field;
+  }
+
+  function controlTarget(field, control) {
+    return control.perSlot ? activeSlot(field) : field;
+  }
 
   function buildSlider(field, control) {
     var row = make('div', 'slider-row');
@@ -1369,34 +1618,54 @@
     input.min = String(control.min);
     input.max = String(control.max);
     input.step = '1';
-    input.value = String(field[control.key]);
-    input.disabled = !field.source;
     input.setAttribute('aria-label', field.label + ' — ' + control.label);
 
-    var readout = make('span', 'slider-readout', control.format(field[control.key]));
+    var readout = make('span', 'slider-readout');
     input.oninput = function () {
-      field[control.key] = parseInt(input.value, 10) || 0;
-      readout.textContent = control.format(field[control.key]);
-      schedulePhoto(field);
+      var target = controlTarget(field, control);
+      target[control.key] = parseInt(input.value, 10) || 0;
+      schedulePhoto(field, control.perSlot ? target : null);
+      updateSliders(field);
       scheduleSave();
     };
 
     row.appendChild(make('span', 'slider-label', control.label));
     row.appendChild(input);
     row.appendChild(readout);
-    field.ui.sliders[control.key] = { input: input, readout: readout, format: control.format };
+    field.ui.sliders[control.key] = { input: input, readout: readout, row: row };
     return row;
+  }
+
+  /* An axis the photograph does not overhang has nothing to slide. Rather
+   * than a slider that moves and does nothing - or, as it once did, quietly
+   * scales the photo - it is switched off and says what would free it. */
+  function updateSliders(field) {
+    if (!field.ui) return;
+    var slot = activeSlot(field);
+    var frame = field.source && slot.width
+      ? frameGeometry(field.source, slot.width, slot.height, slot.zoom || 0)
+      : null;
+    PHOTO_CONTROLS.forEach(function (control) {
+      var slider = field.ui.sliders[control.key];
+      if (!slider) return;
+      var target = controlTarget(field, control);
+      var value = target[control.key] || 0;
+      var stuck = control.axis && frame && frame[control.axis] < 0.5;
+      slider.input.disabled = !field.source || !!stuck;
+      slider.input.value = String(value);
+      slider.readout.textContent = stuck ? 'zoomez pour déplacer' : control.format(value);
+      slider.row.classList.toggle('is-stuck', !!stuck);
+    });
+    field.ui.tabs.forEach(function (tab, index) {
+      var on = index === (field.active || 0);
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
   }
 
   function updatePhotoUI(field) {
     if (!field.ui) return;
-    PHOTO_CONTROLS.forEach(function (control) {
-      var slider = field.ui.sliders[control.key];
-      if (!slider) return;
-      slider.input.disabled = !field.source;
-      slider.input.value = String(field[control.key]);
-      slider.readout.textContent = control.format(field[control.key]);
-    });
+    updateSliders(field);
     if (field.fileName) field.ui.name.textContent = field.fileName;
     if (field.source) {
       // The swatch shows the source, not the crop, so moving a slider never
@@ -1435,17 +1704,39 @@
     ui.exportStatus.textContent = template.entry.name + ' : SVG enregistré avec les polices intégrées.';
   }
 
-  ui.back.onclick = function () {
+  function showPicker() {
+    openToken++; // a template still loading is no longer wanted
     flushSave();
     ui.editor.classList.add('is-hidden');
     ui.back.classList.add('is-hidden');
     ui.next.classList.add('is-hidden');
     ui.picker.classList.remove('is-hidden');
     ui.notice.classList.add('is-hidden');
+    ui.pickerStatus.textContent = '';
     clear(ui.stage);
     state.workspace = null;
+  }
+
+  ui.back.onclick = function () {
+    showPicker();
     if (location.hash) location.hash = '';
   };
+
+  /* The hash is the page's history: opening a template pushes it, so the
+   * browser's own back button - or a phone's back gesture - has to lead back
+   * to the picker, and forward into the template again. */
+  window.addEventListener('hashchange', function () {
+    var wanted = decodeURIComponent(location.hash.slice(1));
+    if (state.workspace && state.workspace.entry.id === wanted) return;
+    if (!wanted) {
+      if (state.workspace) showPicker();
+      return;
+    }
+    var entry = (state.entries || []).filter(function (e) { return e.id === wanted; })[0];
+    if (!entry) return;
+    flushSave();
+    openWorkspace(entry, null);
+  });
 
   ui.reset.onclick = function () {
     var workspace = state.workspace;
@@ -1454,16 +1745,20 @@
       return field.kind === 'image' && field.source;
     });
     if (hasPhoto && !window.confirm('Cela efface les textes et les photos ajoutées. Continuer ?')) return;
-    forgetState(workspace.entry.id);
+    clearTimeout(state.saveTimer);
+    forgetState(workspace);
     workspace.slots.forEach(function (field) {
       if (field.kind === 'text') {
         workspace.values[field.id] = startingValue(field);
       } else {
         field.source = null;
-        field.persistUrl = null;
-        field.offsetX = 0;
-        field.offsetY = 0;
-        field.zoom = 0;
+        field.photoSaved = false;
+        field.members.forEach(function (slot) {
+          slot.offsetX = 0;
+          slot.offsetY = 0;
+          slot.zoom = 0;
+        });
+        field.active = 0;
         field.blur = 0;
         field.fileName = '';
         field.pendingPhoto = null;
@@ -1496,6 +1791,256 @@
       setTimeout(function () { downloadSVG(template); }, i * 400);
     });
   };
+
+  /* ------------------------------------------------------- question import */
+
+  /* The questions members send through questions.html are what the
+   * presentation slides ask, so the organiser can pull a meeting's questions
+   * straight into them instead of copying each one across. The manifest says
+   * which question type fills which slots; this only reads from the backend,
+   * and only when asked. */
+
+  var QUESTION_TYPES = [
+    { value: 'speed-dating', label: 'Speed dating' },
+    { value: 'téma', label: 'Thème' },
+    { value: 'návrh na debatu', label: 'Proposition de débat' }
+  ];
+
+  var FRENCH_MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet',
+    'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+  var importState = { data: null, picked: {} };
+
+  function importConfig() {
+    return (state.manifest && state.manifest.questionImport) || null;
+  }
+
+  function parseTarget(target) {
+    var cut = target.indexOf(':');
+    return { template: target.slice(0, cut), slot: target.slice(cut + 1) };
+  }
+
+  // Every template an import writes into, so the button shows on each of them.
+  function importTargets() {
+    var config = importConfig();
+    var found = {};
+    if (!config) return found;
+    var lists = [config.topic || [], config.date || []];
+    Object.keys(config.types || {}).forEach(function (type) { lists.push(config.types[type]); });
+    lists.forEach(function (list) {
+      list.forEach(function (target) { found[parseTarget(target).template] = true; });
+    });
+    return found;
+  }
+
+  function meetingDate(id) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(id || '');
+    return m ? (+m[3]) + '. ' + FRENCH_MONTHS[+m[2] - 1] : '';
+  }
+
+  function meetingTitle(id) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(id || '');
+    return m ? (+m[3]) + ' ' + FRENCH_MONTHS[+m[2] - 1] + ' ' + m[1] : id;
+  }
+
+  // The debate question is printed between guillemets, as the design has it.
+  function quoted(text) {
+    var t = text.trim();
+    if (/^[«"“]/.test(t)) return t;
+    return '« ' + t + ' »';
+  }
+
+  function importMeetings() {
+    var data = importState.data;
+    if (!data) return [];
+    var list = [{ meeting: data.config.meeting, topic: data.config.topic, questions: data.questions }];
+    (data.archive || []).forEach(function (old) {
+      list.push({ meeting: old.meeting, topic: '', questions: old.questions });
+    });
+    return list.filter(function (item) { return item.meeting; });
+  }
+
+  function selectedMeeting() {
+    var list = importMeetings();
+    return list[ui.importMeeting.selectedIndex] || list[0] || null;
+  }
+
+  function openImport() {
+    var api = window.FRACIFY_QUESTIONS_API;
+    ui.importStatus.classList.add('is-hidden');
+    ui.importApply.disabled = true;
+    clear(ui.importBody);
+    ui.importBody.appendChild(make('p', 'muted', 'Chargement des questions…'));
+    clear(ui.importMeeting);
+    if (ui.importDialog.showModal) ui.importDialog.showModal();
+    else ui.importDialog.setAttribute('open', '');
+
+    if (!api) {
+      showImportError('L’adresse du tableau des questions manque dans config.js.');
+      return;
+    }
+    fetch(api, { cache: 'no-store' }).then(function (res) { return res.json(); }).then(function (data) {
+      if (!data || !data.ok) throw new Error((data && data.error) || 'bad answer');
+      importState.data = data;
+      importMeetings().forEach(function (item, i) {
+        var option = make('option', null, meetingTitle(item.meeting) +
+          (i === 0 ? ' (séance en cours)' : '') + ' — ' + item.questions.length + ' q.');
+        ui.importMeeting.appendChild(option);
+      });
+      if (!ui.importMeeting.options.length) {
+        clear(ui.importBody);
+        ui.importBody.appendChild(make('p', 'muted', 'Aucune question n’a encore été envoyée.'));
+        return;
+      }
+      ui.importMeeting.selectedIndex = 0;
+      renderImport();
+    }).catch(function (err) {
+      console.error('[fracify] question import:', err);
+      showImportError('Impossible de lire les questions. Vérifiez la connexion, puis réessayez.');
+    });
+  }
+
+  function showImportError(message) {
+    clear(ui.importBody);
+    ui.importStatus.textContent = message;
+    ui.importStatus.classList.remove('is-hidden');
+  }
+
+  /* One block per question type, each with as many ticks allowed as the
+   * slides have room for. The first ones are ticked to start with; the order
+   * they fill the slides in is the order of the list. */
+  function renderImport() {
+    var config = importConfig();
+    var meeting = selectedMeeting();
+    clear(ui.importBody);
+    importState.picked = {};
+    if (!config || !meeting) return;
+
+    var any = false;
+    QUESTION_TYPES.forEach(function (type) {
+      var slots = (config.types || {})[type.value] || [];
+      if (!slots.length) return;
+      var items = meeting.questions.filter(function (q) { return q.type === type.value; });
+      var picked = importState.picked[type.value] = [];
+
+      var block = make('fieldset', 'import-group');
+      var legend = make('legend', 'group-title', type.label);
+      var count = make('span', 'group-count');
+      legend.appendChild(count);
+      block.appendChild(legend);
+
+      if (!items.length) {
+        block.appendChild(make('p', 'muted import-empty', 'Aucune question de ce type — ces diapositives ne changent pas.'));
+        ui.importBody.appendChild(block);
+        return;
+      }
+      any = true;
+
+      var boxes = [];
+      function refresh() {
+        picked.length = 0;
+        boxes.forEach(function (box) { if (box.input.checked) picked.push(box.question); });
+        count.textContent = picked.length + ' / ' + slots.length;
+        boxes.forEach(function (box) {
+          box.input.disabled = !box.input.checked && picked.length >= slots.length;
+        });
+      }
+      items.forEach(function (question, i) {
+        var label = make('label', 'import-item');
+        var input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = i < slots.length;
+        input.onchange = refresh;
+        label.appendChild(input);
+        var text = make('span', 'import-text', question.text);
+        text.appendChild(make('span', 'import-author', question.name));
+        label.appendChild(text);
+        block.appendChild(label);
+        boxes.push({ input: input, question: question });
+      });
+      refresh();
+      ui.importBody.appendChild(block);
+    });
+
+    var extras = [];
+    if (meeting.topic && (config.topic || []).length) extras.push('le thème « ' + meeting.topic + ' »');
+    if (meetingDate(meeting.meeting) && (config.date || []).length) extras.push('la date');
+    if (extras.length) {
+      ui.importBody.appendChild(make('p', 'field-note',
+        'La couverture reçoit aussi ' + extras.join(' et ') + '.'));
+    }
+    ui.importApply.disabled = !any && !extras.length;
+  }
+
+  function patchValues(entryId, values) {
+    var data = readState(entryId) || { values: {}, photos: {} };
+    data.values = data.values || {};
+    Object.keys(values).forEach(function (id) { data.values[id] = values[id]; });
+    try {
+      localStorage.setItem(storageKey(entryId), JSON.stringify(data));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /* A type with at least one question ticked takes over all of its slots:
+   * the ticked questions in order, then empty boxes rather than last week's
+   * questions or a placeholder nobody meant to export. A type with nothing
+   * ticked leaves its slides alone. */
+  function applyImport() {
+    var config = importConfig();
+    var meeting = selectedMeeting();
+    if (!config || !meeting) return;
+    var byTemplate = {};
+    function put(target, value) {
+      var t = parseTarget(target);
+      (byTemplate[t.template] = byTemplate[t.template] || {})[t.slot] = value;
+    }
+    var quotedTargets = config.quote || [];
+    var filled = 0;
+    Object.keys(importState.picked).forEach(function (type) {
+      var picked = importState.picked[type];
+      if (!picked.length) return;
+      config.types[type].forEach(function (target, i) {
+        var text = picked[i] ? picked[i].text : '';
+        if (text && quotedTargets.indexOf(target) !== -1) text = quoted(text);
+        if (text) filled++;
+        put(target, text);
+      });
+    });
+    if (meeting.topic) (config.topic || []).forEach(function (target) { put(target, meeting.topic); });
+    var date = meetingDate(meeting.meeting);
+    if (date) (config.date || []).forEach(function (target) { put(target, date); });
+
+    // What is on screen is saved first, so the import lands on top of it
+    // rather than being overwritten by the next save of the open editor.
+    flushSave();
+    var failed = Object.keys(byTemplate).filter(function (id) {
+      return !patchValues(id, byTemplate[id]);
+    });
+    ui.importDialog.close ? ui.importDialog.close() : ui.importDialog.removeAttribute('open');
+
+    var current = state.workspace && state.workspace.entry;
+    if (current && byTemplate[current.id]) openWorkspace(current, null);
+    if (failed.length) {
+      notice('Le stockage local est plein : ' + failed.join(', ') + ' n’ont pas pu être remplis.');
+    } else {
+      setTimeout(function () {
+        notice(filled + ' question' + (filled > 1 ? 's importées' : ' importée') + ' dans ' +
+          Object.keys(byTemplate).length + ' diapositives. Vérifiez chacune avec « Suivant ».');
+      }, 0);
+    }
+  }
+
+  if (ui.importBtn) {
+    ui.importBtn.onclick = openImport;
+    ui.importMeeting.onchange = renderImport;
+    ui.importApply.onclick = applyImport;
+    ui.importCancel.onclick = function () {
+      ui.importDialog.close ? ui.importDialog.close() : ui.importDialog.removeAttribute('open');
+    };
+  }
 
   /* ----------------------------------------------------------------- boot */
 

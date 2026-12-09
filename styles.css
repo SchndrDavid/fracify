@@ -572,11 +572,48 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+/* Which template of a pair the X, Y and zoom sliders are framing. */
+.photo-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--edge-subtle);
+  border-radius: var(--radius-pill);
+  align-self: flex-start;
+}
+.photo-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.photo-tab:hover { color: var(--ink); }
+.photo-tab.is-active {
+  background: var(--glass-strong);
+  color: var(--ink);
+  box-shadow: var(--edge-highlight);
+}
+.photo-tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
 .slider-row {
   display: flex;
   align-items: center;
   gap: 12px;
   padding-top: 4px;
+}
+/* An axis with nothing to slide says so instead of showing a number. */
+.slider-row.is-stuck .slider-readout {
+  width: 96px;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: normal;
 }
 .slider-label {
   width: 36px;
@@ -1062,4 +1099,88 @@ a.btn { text-decoration: none; }
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* --- importing the meeting's questions into the presentation ----------------- */
+
+.pane-head #btn-import { margin-top: 12px; }
+
+.import-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+}
+.import-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.import-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  max-height: calc(100vh - 50px);
+  box-sizing: border-box;
+}
+.import-head .section-title { font-size: 20px; margin-bottom: 6px; }
+.import-head .muted { font-size: 13px; color: var(--ink-secondary); }
+
+.import-meeting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+.import-meeting select {
+  flex: 1;
+  font: inherit;
+  color: var(--ink);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.import-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 60px;
+}
+.import-group {
+  border: 1px solid var(--edge-subtle);
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.22);
+  padding: 10px 14px 12px;
+  margin: 0;
+}
+.import-group legend { padding: 0 6px; font-size: 13px; }
+.import-empty { font-size: 12.5px; margin: 4px 0 0; }
+.import-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 7px 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.import-item + .import-item { border-top: 1px solid var(--edge-subtle); }
+.import-item input { margin-top: 3px; flex: none; accent-color: var(--blue); }
+.import-item input:disabled + .import-text { opacity: 0.5; }
+.import-text { display: flex; flex-direction: column; gap: 2px; }
+.import-author { font-size: 12px; color: var(--ink-tertiary); }
+
+.import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }

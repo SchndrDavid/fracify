@@ -155,6 +155,26 @@ def check(entry, problems):
               % (where, ", ".join(str(i) for i in unused)))
 
 
+def check_import(manifest, entries, problems):
+    """Every target of questionImport has to name a text slot that exists."""
+    config = manifest.get("questionImport")
+    if not config:
+        return
+    slots = {}
+    for entry in entries:
+        for slot in entry.get("slots", []):
+            if "texts" in slot:
+                slots.setdefault(entry["id"], set()).add(slot["id"])
+    lists = [("topic", config.get("topic", [])), ("date", config.get("date", [])),
+             ("quote", config.get("quote", []))]
+    lists += [("type " + t, targets) for t, targets in config.get("types", {}).items()]
+    for name, targets in lists:
+        for target in targets:
+            template, _, slot = target.partition(":")
+            if slot not in slots.get(template, ()):
+                problems.append("questionImport %s: %s is not a text slot" % (name, target))
+
+
 def main():
     manifest = json.load(open(os.path.join(TEMPLATES, "manifest.json"), encoding="utf-8"))
     entries = manifest["templates"]
@@ -170,6 +190,7 @@ def main():
     problems = []
     for entry in entries:
         check(entry, problems)
+    check_import(manifest, entries, problems)
     for problem in problems:
         print("FAIL  " + problem)
     print("%d template(s) checked, %d problem(s)." % (len(entries), len(problems)))

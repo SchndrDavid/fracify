@@ -1,6 +1,17 @@
 {
   "version": 1,
-  "readme": "Slots map a template to the fields the app shows. A pair in 'pairs' opens several templates in one editor, where every field drives the slot of the same name in each of them. 'hidden' keeps a template out of the picker when a pair already covers it. Manual slot mapping for templates exported from Affinity Designer without slot: layer names. A template whose layers are named slot:<name> needs no slots array here - the app discovers them. 'texts' holds indices into the template's <text> elements in document order (see tools/check-manifest.py). 'image' holds the id of the <image> in <defs> whose href gets replaced. 'centre' pins a centred slot's middle to an x in the artboard's own coordinates - 540 on a 1080 wide template - for a block Affinity did not leave centred, or one that has to line up across a pair. 'vcentre' keeps a block on the vertical middle the design gave it, so a message shorter than the template's own does not sit high in the space.",
+  "readme": "Slots map a template to the fields the app shows. A pair in 'pairs' opens several templates in one editor, where every field drives the slot of the same name in each of them. 'hidden' keeps a template out of the picker when a pair already covers it. Manual slot mapping for templates exported from Affinity Designer without slot: layer names. A template whose layers are named slot:<name> needs no slots array here - the app discovers them. 'texts' holds indices into the template's <text> elements in document order (see tools/check-manifest.py). 'image' holds the id of the <image> in <defs> whose href gets replaced. 'centre' pins a centred slot's middle to an x in the artboard's own coordinates - 540 on a 1080 wide template - for a block Affinity did not leave centred, or one that has to line up across a pair. 'vcentre' keeps a block on the vertical middle the design gave it, so a message shorter than the template's own does not sit high in the space. 'middle' is stronger: the y, in artboard coordinates, of the middle of the box the block sits in, and the block is centred on it by its capitals and last baseline whatever its number of lines. 'left' pins a left-aligned block's start to an x in artboard coordinates.",
+  "questionImport": {
+    "readme": "Where the questions sent through questions.html go when the organiser imports a meeting into the presentation. Each question type lists the slots it fills, in order, as template:slot. 'topic' and 'date' take the meeting's topic and its date.",
+    "types": {
+      "speed-dating": ["speed1:q1", "speed1:q2", "speed1:q3", "speed2:q1", "speed2:q2", "speed2:q3"],
+      "téma": ["dis1:q1", "dis1:q2", "dis1:q3", "dis2:q1", "dis2:q2", "dis2:q3"],
+      "návrh na debatu": ["debat:question"]
+    },
+    "quote": ["debat:question"],
+    "topic": ["cover:title"],
+    "date": ["cover:date"]
+  },
   "groups": [
     { "id": "instagram", "name": "Instagram" },
     { "id": "announcement", "name": "Annonce" },
@@ -93,9 +104,9 @@
       "group": "presentation",
       "slots": [
         { "id": "title", "label": "Titre", "texts": [0], "placeholder": "Discussion 1", "maxWidth": 370, "align": "center", "maxLines": 1 },
-        { "id": "q1", "label": "Question 1", "texts": [1, 2], "placeholder": "Écrivez ici votre première question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 },
-        { "id": "q2", "label": "Question 2", "texts": [3, 4, 5], "placeholder": "Écrivez ici votre deuxième question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 },
-        { "id": "q3", "label": "Question 3", "texts": [6, 7, 8], "placeholder": "Écrivez ici votre troisième question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 }
+        { "id": "q1", "label": "Question 1", "texts": [1, 2], "placeholder": "Écrivez ici votre première question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 274.9, "maxLines": 3 },
+        { "id": "q2", "label": "Question 2", "texts": [3, 4, 5], "placeholder": "Écrivez ici votre deuxième question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 540, "maxLines": 3 },
+        { "id": "q3", "label": "Question 3", "texts": [6, 7, 8], "placeholder": "Écrivez ici votre troisième question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 805.1, "maxLines": 3 }
       ]
     },
     {
@@ -105,9 +116,9 @@
       "group": "presentation",
       "slots": [
         { "id": "title", "label": "Titre", "texts": [0], "placeholder": "Discussion 2", "maxWidth": 370, "align": "center", "maxLines": 1 },
-        { "id": "q1", "label": "Question 1", "texts": [1, 2, 3], "placeholder": "Écrivez ici votre première question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 },
-        { "id": "q2", "label": "Question 2", "texts": [4, 5, 6], "placeholder": "Écrivez ici votre deuxième question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 },
-        { "id": "q3", "label": "Question 3", "texts": [7, 8], "placeholder": "Écrivez ici votre troisième question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 }
+        { "id": "q1", "label": "Question 1", "texts": [1, 2, 3], "placeholder": "Écrivez ici votre première question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 274.9, "maxLines": 3 },
+        { "id": "q2", "label": "Question 2", "texts": [4, 5, 6], "placeholder": "Écrivez ici votre deuxième question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 540, "maxLines": 3 },
+        { "id": "q3", "label": "Question 3", "texts": [7, 8], "placeholder": "Écrivez ici votre troisième question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 805.1, "maxLines": 3 }
       ]
     },
     {
@@ -117,9 +128,9 @@
       "group": "presentation",
       "slots": [
         { "id": "title", "label": "Titre", "texts": [0], "placeholder": "Speed dating 1", "maxWidth": 370, "align": "center", "maxLines": 1 },
-        { "id": "q1", "label": "Question 1", "texts": [1, 2, 3], "placeholder": "Écrivez ici votre première question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 },
-        { "id": "q2", "label": "Question 2", "texts": [4, 5, 6], "placeholder": "Écrivez ici votre deuxième question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 },
-        { "id": "q3", "label": "Question 3", "texts": [7, 8], "placeholder": "Écrivez ici votre troisième question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 }
+        { "id": "q1", "label": "Question 1", "texts": [1, 2, 3], "placeholder": "Écrivez ici votre première question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 274.9, "maxLines": 3 },
+        { "id": "q2", "label": "Question 2", "texts": [4, 5, 6], "placeholder": "Écrivez ici votre deuxième question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 540, "maxLines": 3 },
+        { "id": "q3", "label": "Question 3", "texts": [7, 8], "placeholder": "Écrivez ici votre troisième question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 805.1, "maxLines": 3 }
       ]
     },
     {
@@ -129,9 +140,9 @@
       "group": "presentation",
       "slots": [
         { "id": "title", "label": "Titre", "texts": [0], "placeholder": "Speed dating 2", "maxWidth": 370, "align": "center", "maxLines": 1 },
-        { "id": "q1", "label": "Question 1", "texts": [3, 4, 5], "placeholder": "Écrivez ici votre première question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 },
-        { "id": "q2", "label": "Question 2", "texts": [1, 2], "placeholder": "Écrivez ici votre deuxième question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 },
-        { "id": "q3", "label": "Question 3", "texts": [6, 7], "placeholder": "Écrivez ici votre troisième question pour le groupe.", "maxWidth": 780, "align": "left", "maxLines": 3 }
+        { "id": "q1", "label": "Question 1", "texts": [3, 4, 5], "placeholder": "Écrivez ici votre première question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 274.9, "maxLines": 3 },
+        { "id": "q2", "label": "Question 2", "texts": [1, 2], "placeholder": "Écrivez ici votre deuxième question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 540, "maxLines": 3 },
+        { "id": "q3", "label": "Question 3", "texts": [6, 7], "placeholder": "Écrivez ici votre troisième question pour le groupe.", "maxWidth": 740, "align": "left", "left": 220, "middle": 805.1, "maxLines": 3 }
       ]
     },
     {
@@ -169,9 +180,9 @@
       "name": "Grand débat",
       "group": "presentation",
       "slots": [
-        { "id": "label", "label": "Bandeau", "texts": [0], "placeholder": "GRANDE DÉBAT", "maxWidth": 440, "align": "center", "centre": 540, "maxLines": 1 },
-        { "id": "title", "label": "Titre", "texts": [1, 2], "placeholder": "HALLOWEEN VS\nLA TOUSSAINT", "maxWidth": 860, "align": "center", "centre": 540, "vcentre": true, "maxLines": 2 },
-        { "id": "question", "label": "Question du débat", "texts": [3, 4, 5], "placeholder": "« On devrait fêter la vie et s’amuser à Halloween plutôt que d’être triste à la Toussaint »", "maxWidth": 760, "align": "center", "centre": 540, "vcentre": true, "maxLines": 5 }
+        { "id": "label", "label": "Bandeau", "texts": [0], "placeholder": "GRANDE DÉBAT", "maxWidth": 440, "align": "center", "centre": 540, "middle": 113, "maxLines": 1 },
+        { "id": "title", "label": "Titre", "texts": [1, 2], "placeholder": "HALLOWEEN VS\nLA TOUSSAINT", "maxWidth": 860, "align": "center", "centre": 540, "middle": 325, "maxLines": 2 },
+        { "id": "question", "label": "Question du débat", "texts": [3, 4, 5], "placeholder": "« On devrait fêter la vie et s’amuser à Halloween plutôt que d’être triste à la Toussaint »", "maxWidth": 760, "align": "center", "centre": 540, "middle": 695, "maxLines": 5 }
       ]
     }
 

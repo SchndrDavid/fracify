@@ -5,14 +5,14 @@
  * there from the sheet's Config tab, so a new meeting needs no change here.
  */
 
-// The /exec URL from Deploy > Manage deployments in the Apps Script editor.
-var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbzzQzWGVWQr5OLinH1P9y1-pYG73vVt3yis-g7obPp0m8med7kUIKy6_LZ4s2YpbVjQAA/exec';
+// Set in config.js, which both pages load.
+var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
 
 (function () {
   'use strict';
 
-  // Deliberately outside app.js's fracify.v1. prefix: when storage runs out,
-  // app.js clears every other key under that prefix to make room for a draft.
+  // Deliberately outside app.js's fracify.v1. prefix, which holds the editor's
+  // drafts: the two pages keep their own things apart.
   var NAME_KEY = 'fracify.questions.name';
   var PASSWORD_KEY = 'fracify.questions.password';
 
@@ -267,8 +267,9 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbzzQzWGVWQr5OLi
     }, []).concat(questions.filter(function (q) { return known.indexOf(q.type) === -1; }));
 
     return ordered.map(function (q) {
-      return [q.type, q.name.replace(/\|/g, '/'), q.text].map(function (part) {
-        return part.replace(/\s+/g, ' ').trim();
+      // A | inside a name or a question would read as one more column.
+      return [q.type, q.name, q.text].map(function (part) {
+        return part.replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
       }).join(' | ');
     }).join('\n');
   }
@@ -545,7 +546,7 @@ var QUESTIONS_API_URL = 'https://script.google.com/macros/s/AKfycbzzQzWGVWQr5OLi
     renderAdmin();
 
     if (!QUESTIONS_API_URL) {
-      console.error('QUESTIONS_API_URL is empty: paste the web app URL at the top of questions.js.');
+      console.error('FRACIFY_QUESTIONS_API is empty: paste the web app URL into config.js.');
       show(ui.loading, false);
       show(ui.meeting, false);
       showNotice('La collecte des questions n’est pas encore configurée.');

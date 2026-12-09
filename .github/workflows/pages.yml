@@ -29,9 +29,12 @@ jobs:
       - name: Collect the site
         run: |
           mkdir -p _site
-          cp index.html app.js questions.html questions.js styles.css _site/
+          cp index.html app.js config.js questions.html questions.js styles.css _site/
           cp -r fonts templates _site/
           touch _site/.nojekyll
+          # Stamp every script and stylesheet with the commit, so a browser
+          # holding an older app.js cannot run it against a newer manifest.
+          sed -i "s/?v=dev/?v=${GITHUB_SHA::8}/g" _site/index.html _site/questions.html
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

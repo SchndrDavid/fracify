@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#090a0f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090a0f'/%3E%3Crect x='5' y='7' width='6' height='18' rx='2' fill='%230055a4'/%3E%3Crect x='13' y='7' width='6' height='18' rx='2' fill='%23f5f5f7'/%3E%3Crect x='21' y='7' width='6' height='18' rx='2' fill='%23ef4135'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=dev">
 </head>
 <body>
 
@@ -47,6 +47,7 @@
       <div class="pane-head">
         <h2 id="editor-title" class="section-title"></h2>
         <p id="editor-kind" class="muted"></p>
+        <button type="button" id="btn-import" class="btn btn-small is-hidden">Importer les questions de la séance…</button>
       </div>
       <div id="fields" class="fields"></div>
       <div class="pane-foot">
@@ -69,12 +70,32 @@
 
 </main>
 
+<dialog id="import-dialog" class="import-dialog" aria-labelledby="import-title">
+  <form method="dialog" class="import-form" id="import-form">
+    <div class="import-head">
+      <h2 id="import-title" class="section-title">Importer les questions</h2>
+      <p class="muted">Les questions envoyées sur la page « Questions de la séance » remplissent les diapositives de la présentation, dans l’ordre coché.</p>
+    </div>
+    <label class="import-meeting">
+      <span>Séance</span>
+      <select id="import-meeting"></select>
+    </label>
+    <div id="import-body" class="import-body"><p class="muted">Chargement…</p></div>
+    <p id="import-status" class="field-warn is-error is-hidden"></p>
+    <div class="import-actions">
+      <button type="button" id="import-cancel" class="btn btn-ghost">Annuler</button>
+      <button type="button" id="import-apply" class="btn btn-primary" disabled>Remplir les diapositives</button>
+    </div>
+  </form>
+</dialog>
+
 <footer class="footer">
   <span>David Schneider</span>
   <a href="https://github.com/SchndrDavid/fracify/issues" target="_blank" rel="noopener">Signaler un problème</a>
 </footer>
 
-<script src="fonts/embedded-fonts.js"></script>
-<script src="app.js"></script>
+<script src="fonts/embedded-fonts.js?v=dev"></script>
+<script src="config.js?v=dev"></script>
+<script src="app.js?v=dev"></script>
 </body>
 </html>
