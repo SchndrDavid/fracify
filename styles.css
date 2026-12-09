@@ -1042,28 +1042,45 @@ a.btn { text-decoration: none; }
 
 /* form */
 
-.q-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.q-fieldset legend { padding: 0; }
-
-.q-types { display: flex; flex-wrap: wrap; gap: 8px; }
-.field label.q-type { margin: 0; cursor: pointer; font-family: var(--ui); }
-.q-type input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.q-type span {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 15px;
-  font-size: 14px;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--ink-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+.q-compose { gap: 18px; }
+.q-compose-type {
+  padding: 14px 14px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.02);
 }
-.q-type:hover span { color: var(--ink); border-color: var(--line-strong); }
-.q-type input:checked + span { color: var(--navy); background: var(--flag-white); border-color: var(--flag-white); font-weight: 600; }
-.q-type input:focus-visible + span { box-shadow: var(--ring); }
+.q-compose-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ink);
+}
+.q-compose-list { display: flex; flex-direction: column; gap: 8px; }
+.q-compose-row { position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.q-compose-row textarea { flex: 1 1 0; width: auto; min-width: 0; min-height: 0; padding: 10px 13px; }
+.seance-form .q-hint { margin-bottom: 18px; }
+.q-compose-remove {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.q-compose-remove:hover { color: var(--ink); border-color: var(--line-strong); }
+.q-compose-remove:focus-visible { outline: none; box-shadow: var(--ring); }
+.q-compose-count { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+.q-compose-count:empty { display: none; }
+.q-compose-more { margin-top: 8px; font-size: 13.5px; }
 
 .q-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 

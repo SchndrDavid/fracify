@@ -372,18 +372,25 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
     return card;
   }
 
-  /* The form for one open meeting. Its ids carry the meeting's, so two open
+  /* The form for one open meeting: a name, once, then a block per question
+     type, each with as many questions as the person has - a second box comes
+     with "+ une autre question" - and one button that sends them all.
+     Empty boxes are ignored. Its ids carry the meeting's, so two open
      meetings on one page do not share a label. */
   function questionForm(meeting) {
     var key = meeting.id.replace(/[^\w-]/g, '_');
+    var limits = state.data.limits || {};
+    var maxText = limits.question || 500;
+    var maxBatch = limits.batch || 20;
     var draft = state.drafts[meeting.id] || {};
     var wrap = make('div', 'seance-form');
-    wrap.appendChild(make('h3', 'seance-section-title', 'Proposer une question'));
-    wrap.appendChild(make('p', 'muted q-hint', 'Une question par envoi : elle ira telle quelle sur une diapositive.'));
+    wrap.appendChild(make('h3', 'seance-section-title', 'Proposer des questions'));
+    wrap.appendChild(make('p', 'muted q-hint',
+      'Votre nom une seule fois, puis autant de questions que vous voulez, de chaque type. ' +
+      'Une question par case : chacune ira telle quelle sur une diapositive.'));
 
-    var form = make('form', 'fields');
+    var form = make('form', 'fields q-compose');
     form.noValidate = true;
-    form.style.marginTop = '18px';
 
     var nameField = make('div', 'field');
     var nameLabel = make('label', null, 'Votre nom');
@@ -392,47 +399,92 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
     name.type = 'text';
     name.id = nameLabel.htmlFor;
     name.autocomplete = 'name';
-    name.maxLength = (state.data.limits && state.data.limits.name) || 60;
+    name.maxLength = limits.name || 60;
     name.value = draft.name != null ? draft.name : readStored(NAME_KEY);
     nameField.appendChild(nameLabel);
     nameField.appendChild(name);
     form.appendChild(nameField);
 
-    var typeField = make('fieldset', 'field q-fieldset');
-    typeField.appendChild(make('legend', 'field-label', 'Type de question'));
-    var types = make('div', 'q-types');
-    TYPES.forEach(function (type) {
-      var label = make('label', 'q-type');
-      var input = make('input');
-      input.type = 'radio';
-      input.name = 'q-type-' + key;
-      input.value = type.value;
-      input.checked = draft.type === type.value;
-      label.appendChild(input);
-      var span = make('span');
-      span.appendChild(make('i', 'type-dot ' + type.dot));
-      span.appendChild(document.createTextNode(type.label));
-      label.appendChild(span);
-      types.appendChild(label);
-    });
-    typeField.appendChild(types);
-    form.appendChild(typeField);
+    var boxes = []; // { type, textarea, row }
+    var sendLabel = make('span', null, 'Envoyer');
 
-    var textField = make('div', 'field');
-    var textLabel = make('label', null, 'Votre question');
-    textLabel.htmlFor = 'q-text-' + key;
-    var text = make('textarea');
-    text.id = textLabel.htmlFor;
-    text.rows = 4;
-    text.maxLength = (state.data.limits && state.data.limits.question) || 500;
-    text.value = draft.text || '';
-    var counter = make('p', 'field-note');
-    function count() { counter.textContent = text.value.length + ' / ' + text.maxLength; }
-    count();
-    textField.appendChild(textLabel);
-    textField.appendChild(text);
-    textField.appendChild(counter);
-    form.appendChild(textField);
+    function filled() {
+      return boxes.filter(function (box) { return box.textarea.value.trim(); });
+    }
+    function remember() {
+      var texts = {};
+      boxes.forEach(function (box) {
+        (texts[box.type] = texts[box.type] || []).push(box.textarea.value);
+      });
+      state.drafts[meeting.id] = { name: name.value, texts: texts };
+    }
+    function refresh() {
+      var n = filled().length;
+      sendLabel.textContent = n > 1 ? 'Envoyer les ' + n + ' questions' : 'Envoyer';
+      remember();
+    }
+
+    TYPES.forEach(function (type, typeIndex) {
+      var block = make('div', 'field q-compose-type');
+      var head = make('div', 'q-compose-head');
+      head.appendChild(make('i', 'type-dot ' + type.dot));
+      head.appendChild(make('span', null, type.label));
+      block.appendChild(head);
+      var list = make('div', 'q-compose-list');
+      block.appendChild(list);
+
+      function addBox(value, focus) {
+        var row = make('div', 'q-compose-row');
+        var textarea = make('textarea');
+        textarea.rows = 2;
+        textarea.maxLength = maxText;
+        textarea.value = value || '';
+        textarea.id = 'q-text-' + key + '-' + typeIndex + '-' + list.children.length;
+        textarea.setAttribute('aria-label', type.label + ' — question ' + (list.children.length + 1));
+        textarea.placeholder = list.children.length ? 'Une autre question ' + type.label.toLowerCase() + '…'
+          : 'Votre question ' + type.label.toLowerCase() + '…';
+        var box = { type: type.value, textarea: textarea, row: row };
+        var counter = make('span', 'q-compose-count');
+        function count() {
+          var left = maxText - textarea.value.length;
+          counter.textContent = left < 100 ? left + ' caractères restants' : '';
+        }
+        count();
+        textarea.addEventListener('input', function () { count(); refresh(); });
+        row.appendChild(textarea);
+
+        // Every box but a type's first can be taken away again.
+        if (list.children.length) {
+          var remove = make('button', 'q-compose-remove', '×');
+          remove.type = 'button';
+          remove.setAttribute('aria-label', 'Retirer cette question');
+          remove.onclick = function () {
+            list.removeChild(row);
+            boxes.splice(boxes.indexOf(box), 1);
+            refresh();
+          };
+          row.appendChild(remove);
+        }
+        row.appendChild(counter);
+        list.appendChild(row);
+        boxes.push(box);
+        if (focus) textarea.focus();
+        return box;
+      }
+
+      var saved = (draft.texts && draft.texts[type.value]) || [''];
+      saved.forEach(function (value) { addBox(value, false); });
+
+      var more = make('button', 'btn-link q-compose-more', '+ une autre question ' + type.label.toLowerCase());
+      more.type = 'button';
+      more.onclick = function () {
+        if (boxes.length >= maxBatch) return fail('Pas plus de ' + maxBatch + ' questions à la fois.');
+        addBox('', true);
+        refresh();
+      };
+      block.appendChild(more);
+      form.appendChild(block);
+    });
 
     // Hidden from people, tempting to bots. Not display:none, which many bots
     // know to skip.
@@ -447,8 +499,9 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
     form.appendChild(trapWrap);
 
     var submitRow = make('div', 'q-submit');
-    var send = make('button', 'btn btn-primary', 'Envoyer');
+    var send = make('button', 'btn btn-primary');
     send.type = 'submit';
+    send.appendChild(sendLabel);
     submitRow.appendChild(send);
     form.appendChild(submitRow);
 
@@ -466,13 +519,6 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
       delete state.flash[meeting.id];
     }
 
-    function selectedType() {
-      var checked = types.querySelector('input:checked');
-      return checked ? checked.value : '';
-    }
-    function remember() {
-      state.drafts[meeting.id] = { name: name.value, type: selectedType(), text: text.value };
-    }
     function fail(message) {
       status.textContent = message;
       show(status, true);
@@ -480,27 +526,23 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
     }
 
     name.addEventListener('input', remember);
-    text.addEventListener('input', function () { count(); remember(); });
-    types.addEventListener('change', remember);
+    refresh();
 
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       show(status, false);
       show(success, false);
-      var values = { name: name.value.trim(), type: selectedType(), text: text.value.trim() };
-      if (!values.name) return fail(ERROR_MESSAGES.invalid_name);
-      if (!values.type) return fail(ERROR_MESSAGES.invalid_type);
-      if (!values.text) return fail(ERROR_MESSAGES.invalid_question);
+      var author = name.value.trim();
+      var questions = filled().map(function (box) {
+        return { type: box.type, text: box.textarea.value.trim() };
+      });
+      if (!author) return fail(ERROR_MESSAGES.invalid_name);
+      if (!questions.length) return fail(ERROR_MESSAGES.invalid_question);
+      if (questions.length > maxBatch) return fail('Pas plus de ' + maxBatch + ' questions à la fois.');
 
       send.disabled = true;
-      send.textContent = 'Envoi…';
-      postJson({
-        meeting: meeting.id,
-        name: values.name,
-        type: values.type,
-        text: values.text,
-        honeypot: trap.value
-      }).then(function (data) {
+      sendLabel.textContent = 'Envoi…';
+      sendQuestions(meeting.id, author, questions, trap.value).then(function (data) {
         if (!data.ok) {
           console.error('Questions backend said:', data.error, data.detail);
           // What was typed stays in the form, so it can be sent again.
@@ -511,26 +553,49 @@ var QUESTIONS_API_URL = window.FRACIFY_QUESTIONS_API || '';
           fail(ERROR_MESSAGES[data.error] || ERROR_MESSAGES.server);
           return null;
         }
-        writeStored(NAME_KEY, values.name);
-        state.drafts[meeting.id] = { name: values.name, type: values.type, text: '' };
-        state.flash[meeting.id] = { message: 'Merci, votre question a bien été envoyée.' };
+        writeStored(NAME_KEY, author);
+        state.drafts[meeting.id] = { name: author };
+        state.flash[meeting.id] = { message: questions.length > 1
+          ? 'Merci, vos ' + questions.length + ' questions ont bien été envoyées.'
+          : 'Merci, votre question a bien été envoyée.' };
         accept(data);
         return null;
       }).catch(function (err) {
-        // The row may have been written even though the answer never arrived,
-        // so refresh the list: the author can see whether to send it again.
+        // Rows may have been written even though the answer never arrived,
+        // so refresh the list: the author can see what still needs sending.
         console.error(err);
         state.flash[meeting.id] = { error: true,
-          message: 'L’envoi n’a pas abouti. Vérifiez la liste : si votre question n’y est pas, réessayez.' };
+          message: 'L’envoi n’a pas abouti. Vérifiez la liste : ce qui n’y est pas peut être renvoyé.' };
         return load();
       }).then(function () {
         send.disabled = false;
-        send.textContent = 'Envoyer';
+        refresh();
       });
     });
 
     wrap.appendChild(form);
     return wrap;
+  }
+
+  /* All of one person's questions in one request, which the backend writes
+     whole or not at all. A script deployed before that reads only a single
+     type and text, and answers a list with invalid_type; then they go one by
+     one, and whatever was sent before a failure is not sent again. */
+  function sendQuestions(meetingId, author, questions, honeypot) {
+    return postJson({ meeting: meetingId, name: author, questions: questions, honeypot: honeypot })
+      .then(function (data) {
+        if (data.ok || data.error !== 'invalid_type' || questions.some(function (q) { return !typeOf(q.type); })) {
+          return data;
+        }
+        var last = null;
+        return questions.reduce(function (chain, q) {
+          return chain.then(function (previous) {
+            if (previous && !previous.ok) return previous;
+            return postJson({ meeting: meetingId, name: author, type: q.type, text: q.text, honeypot: honeypot })
+              .then(function (answer) { last = answer; return answer; });
+          });
+        }, Promise.resolve(null)).then(function () { return last; });
+      });
   }
 
   /* One block per type, in the form's order, each marked with its slide dot.

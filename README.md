@@ -345,6 +345,13 @@ questions of each type it collected — that opens on its questions at
 `questions.html#s/2026-12-09`. The type of a question is marked with the slide
 dots: blue for speed dating, white for a theme, red for a debate.
 
+The form asks for a name once, then has a box for each type; **+ une autre
+question** under a type adds another box, so one person can send two speed
+dating questions, three themes and a debate in one go. Empty boxes are ignored.
+The script writes the whole batch or none of it, and takes at most 20 at a
+time. A script deployed before batches answers a list with `invalid_type`;
+the page then sends the questions one by one, so either can be deployed first.
+
 It is the one part of the project that talks to a server: `questions.js` reads
 and writes a Google Sheet through the Apps Script web app in
 [apps-script/Code.gs](apps-script/Code.gs). The web app's URL is in

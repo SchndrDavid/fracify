@@ -30,6 +30,7 @@ var TYPES = ['speed-dating', 'téma', 'návrh na debatu'];
 var MAX_NAME = 60;
 var MAX_QUESTION = 500;
 var MAX_TOPIC = 200;
+var MAX_BATCH = 20; // questions one person can send in one go
 var ADMIN_ACTIONS = ['login', 'saveMeeting', 'deleteMeeting', 'delete'];
 
 // Compared after foldText(), so case and diacritics do not matter. Anything
@@ -58,12 +59,23 @@ function doPost(e) {
     // Report success so a bot has no reason to try again, and write nothing.
     if (body.honeypot) return buildPayload();
 
+    /* One name, any number of questions: `questions` is a list of {type,
+       text}. A body with a single type and text, as the page sent before, is
+       a list of one. Every question is checked before any is written, so a
+       batch lands whole or not at all. */
     var name = cleanText(body.name);
-    var type = String(body.type || '');
-    var text = cleanText(body.text);
     if (!name || name.length > MAX_NAME) return failure('invalid_name');
-    if (TYPES.indexOf(type) === -1) return failure('invalid_type');
-    if (!text || text.length > MAX_QUESTION) return failure('invalid_question');
+    var items = Array.isArray(body.questions) ? body.questions : [{ type: body.type, text: body.text }];
+    if (!items.length || items.length > MAX_BATCH) return failure('invalid_question');
+    var clean = [];
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i] || {};
+      var type = String(item.type || '');
+      var text = cleanText(item.text);
+      if (TYPES.indexOf(type) === -1) return failure('invalid_type');
+      if (!text || text.length > MAX_QUESTION) return failure('invalid_question');
+      clean.push({ type: type, text: text });
+    }
 
     // The form may have been open for days, so the meeting is checked again
     // here: it may have closed, or been renamed or removed, in the meantime.
@@ -72,15 +84,15 @@ function doPost(e) {
     if (!meeting.open) return failure('closed');
 
     withLock(function () {
-      questionsSheet().appendRow([
-        new Date(),
-        asText(meeting.id),
-        asText(name),
-        asText(type),
-        asText(text)
-      ]);
+      var sheet = questionsSheet();
+      var now = new Date();
+      clean.forEach(function (q) {
+        sheet.appendRow([now, asText(meeting.id), asText(name), asText(q.type), asText(q.text)]);
+      });
     });
-    return buildPayload();
+    var payload = buildPayload();
+    payload.added = clean.length;
+    return payload;
   });
 }
 
@@ -243,7 +255,7 @@ function buildPayload() {
   var current = meetings.filter(function (m) { return m.open; })[0] || meetings[0] || null;
   return {
     ok: true,
-    limits: { name: MAX_NAME, question: MAX_QUESTION, title: MAX_TOPIC },
+    limits: { name: MAX_NAME, question: MAX_QUESTION, title: MAX_TOPIC, batch: MAX_BATCH },
     meetings: meetings,
     config: current ? {
       meeting: current.id, topic: current.title, deadline: current.deadline,
